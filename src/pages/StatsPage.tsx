@@ -43,8 +43,8 @@ export function StatsPage() {
         title="Server Statistics"
         description={
           analytics
-            ? `Real database-backed analytics tracked since ${formatDate(analytics.trackingStartedAt)}.`
-            : 'Detailed growth, message, and voice activity analytics for The NXT.'
+            ? `Server activity and growth since ${formatDate(analytics.trackingStartedAt)}.`
+            : 'Server activity and growth for The NXT.'
         }
         actions={
           <div className="inline-flex rounded-[8px] border border-border bg-surface p-0.5">

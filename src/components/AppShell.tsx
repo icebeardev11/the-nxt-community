@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
-import { ExternalLink, Menu, Shield, X } from 'lucide-react';
+import { ExternalLink, Menu, X } from 'lucide-react';
 import { useLive } from '@/lib/socket';
 import { cn, formatNumber } from '@/lib/utils';
 import { LiveBadge } from './ui';
@@ -106,14 +106,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <LiveBadge socketConnected={socketConnected} botStatus={botHealth?.status} />
             </div>
 
-            <Link
-              to="/admin"
-              title="Admin Panel"
-              className="hidden md:inline-flex items-center justify-center h-8 w-8 rounded-full border border-border bg-surface text-ink-muted hover:text-ink hover:border-border-strong transition-colors"
-            >
-              <Shield className="h-3.5 w-3.5" />
-            </Link>
-
             <a
               href={inviteUrl}
               target="_blank"
@@ -139,13 +131,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="lg:hidden bg-sidebar border-b border-border px-4 py-3 space-y-1">
             <div className="pb-2 mb-2 divider-b flex items-center justify-between">
               <LiveBadge socketConnected={socketConnected} botStatus={botHealth?.status} />
-              <Link
-                to="/admin"
-                onClick={() => setMobileOpen(false)}
-                className="inline-flex items-center gap-1.5 text-[12px] text-ink-secondary hover:text-ink"
-              >
-                <Shield className="h-3.5 w-3.5" /> Admin
-              </Link>
             </div>
             <div className="grid grid-cols-2 gap-1">
               {NAV_ITEMS.map(({ to, label, end }) => (

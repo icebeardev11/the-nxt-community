@@ -41,8 +41,8 @@ export function LeaderboardPage() {
         title="Leaderboard"
         description={
           trackingStartedAt
-            ? `Real database-backed community rankings tracked since ${formatDate(trackingStartedAt)}. No historical data is fabricated.`
-            : 'Real database-backed community activity rankings.'
+            ? `Most active members in The NXT since ${formatDate(trackingStartedAt)}.`
+            : 'Most active members in The NXT.'
         }
       />
 

@@ -304,20 +304,12 @@ export function HomePage() {
 
       {/* Honest connection alert */}
       {botHealth && botHealth.status !== 'connected' && (
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] backdrop-blur-md px-4 py-3 text-[13px] text-amber-200 flex items-start justify-between gap-4">
-          <div className="space-y-0.5">
-            <div className="font-medium">
-              {botHealth.status === 'connecting'
-                ? 'Connecting to Discord Gateway...'
-                : botHealth.status === 'unconfigured'
-                  ? 'Discord bot token not configured'
-                  : 'Discord bot is currently disconnected'}
-            </div>
-            {botHealth.lastError && <div className="text-[12px] text-amber-300/80">{botHealth.lastError}</div>}
+        <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.08] backdrop-blur-md px-4 py-3 text-[13px] text-amber-200">
+          <div className="font-medium">
+            {botHealth.status === 'connecting'
+              ? 'Connecting to Discord...'
+              : 'Live stats are temporarily unavailable.'}
           </div>
-          <Link to="/admin" className="text-[12px] font-medium underline shrink-0 hover:text-white">
-            System Health
-          </Link>
         </div>
       )}
 

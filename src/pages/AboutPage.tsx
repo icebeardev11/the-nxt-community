@@ -30,7 +30,7 @@ const FEATURES = [
     accent: 'text-sky-300 bg-sky-500/12 border-sky-400/25',
     title: 'Real-Time #chat',
     description:
-      'Follow live conversations from The NXT right from the web — clean, read-only, and updated instantaneously via Discord Gateway.',
+      'Follow conversations in #chat right from your browser as they happen in the server.',
   },
   {
     icon: Mic,
@@ -44,14 +44,14 @@ const FEATURES = [
     accent: 'text-amber-200 bg-amber-500/12 border-amber-300/25',
     title: 'Real Analytics',
     description:
-      'Every counter, leaderboard entry, and growth chart comes straight from real Discord activity persisted in SQLite — zero fake numbers.',
+      'See active rankings, member activity, and daily server stats at a glance.',
   },
   {
     icon: ShieldCheck,
     accent: 'text-indigo-300 bg-indigo-500/12 border-indigo-400/25',
     title: 'Privacy First',
     description:
-      'Private and staff channels are never exposed. Message contents stay only in volatile memory and voice audio is never captured.',
+      'Only public channels are visible here. Staff and private spaces stay completely private.',
   },
 ];
 
@@ -286,7 +286,7 @@ export function AboutPage() {
               Owners
             </h2>
             <p className="text-[13px] text-ink-secondary">
-              The leadership team behind {shortName}, synced live with their Discord profiles and server roles.
+              The people running {shortName}.
             </p>
           </div>
 
@@ -362,7 +362,7 @@ export function AboutPage() {
                           ))}
                         </div>
                       ) : (
-                        <div className="text-[12px] text-ink-muted">No server roles synced.</div>
+                        <div className="text-[12px] text-ink-muted">No roles listed.</div>
                       )}
                     </div>
 

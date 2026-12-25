@@ -75,7 +75,7 @@ export function MembersPage() {
           title="No members matched"
           description={
             search
-              ? 'Try clearing your search filter to see all synced members.'
+              ? 'Try clearing your search filter to see all members.'
               : 'Member data will appear once the Discord bot connects and syncs the server.'
           }
         />

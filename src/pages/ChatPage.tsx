@@ -211,8 +211,8 @@ export function ChatPage() {
             <div className="h-full flex items-center justify-center p-6">
               <EmptyState
                 icon={<MessageSquare className="h-4.5 w-4.5 text-sky-400" />}
-                title="#chat is not available yet"
-                description="Approve the #chat channel in the Admin Panel or ensure the Discord bot can view it."
+                title="#chat is not available right now"
+                description="Check back shortly or join the Discord server directly."
               />
             </div>
           ) : messages.length === 0 ? (

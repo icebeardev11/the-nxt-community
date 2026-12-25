@@ -72,8 +72,8 @@ export function UpdatesPage() {
       ) : updates.length === 0 ? (
         <EmptyState
           icon={<Megaphone className="h-4.5 w-4.5" />}
-          title="No updates published"
-          description="Administrators can publish server updates, announcements, and website changelog notes from the Admin Panel."
+          title="No updates yet"
+          description="Announcements and server updates will appear here."
         />
       ) : (
         <div className="space-y-4">

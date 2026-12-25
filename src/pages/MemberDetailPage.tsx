@@ -41,7 +41,7 @@ export function MemberDetailPage() {
         <EmptyState
           icon={<Trophy className="h-4.5 w-4.5" />}
           title="Member not found"
-          description={error || 'This member could not be found in the synced database.'}
+          description={error || 'This member could not be found.'}
         />
       </div>
     );

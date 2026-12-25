@@ -13,7 +13,6 @@ const MemberDetailPage = lazy(() => import('./pages/MemberDetailPage').then((m) 
 const UpdatesPage = lazy(() => import('./pages/UpdatesPage').then((m) => ({ default: m.UpdatesPage })));
 const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })));
 const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
-const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })));
 
 function RouteFallback() {
   return <div className="min-h-[60vh]" />;
@@ -36,7 +35,6 @@ export function App() {
                 <Route path="/updates" element={<UpdatesPage />} />
                 <Route path="/stats" element={<StatsPage />} />
                 <Route path="/about" element={<AboutPage />} />
-                <Route path="/admin" element={<AdminPage />} />
                 <Route path="*" element={<HomePage />} />
               </Routes>
             </Suspense>
