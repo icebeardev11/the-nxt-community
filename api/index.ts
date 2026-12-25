@@ -407,6 +407,151 @@ function buildOverview(
   };
 }
 
+async function getRealAnnouncements(channels: ReturnType<typeof mapChannels>) {
+  const annChannels = channels.filter(
+    (c) =>
+      c.isPublicChat &&
+      (c.type === 'announcement' ||
+        /announc|update|news|changelog/i.test(c.name))
+  );
+  const picked = annChannels[0];
+  if (!picked) return [];
+
+  const msgs = (await discordGet<RawMessage[]>(`/channels/${picked.id}/messages?limit=15`, 60_000)) || [];
+  return msgs
+    .filter((m) => (m.content && m.content.trim().length > 0) || m.embeds?.length)
+    .slice(0, 10)
+    .map((m) => {
+      const firstEmbed = m.embeds?.[0];
+      const rawText = (m.content || firstEmbed?.description || '').trim();
+      const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
+      const title = firstEmbed?.title || (lines[0] || `Update from #${picked.name}`).slice(0, 90);
+      const body = rawText.length > 0 ? rawText : firstEmbed?.title || '';
+      const summary = body.replace(/\s+/g, ' ').slice(0, 160);
+      return {
+        id: m.id,
+        title: title.replace(/^#+\s*/, ''),
+        summary,
+        content: body,
+        category: picked.type === 'announcement' || /announc/i.test(picked.name) ? 'announcement' : 'server',
+        authorName: m.author.global_name || m.author.username,
+        pinned: false,
+        publishedAt: m.timestamp,
+        updatedAt: m.edited_timestamp || m.timestamp,
+      };
+    });
+}
+
+interface AggregatedStats {
+  trackingStartedAt: string;
+  messagesTracked: number;
+  topTextChannels: { id: string; name: string; category: string | null; messages: number }[];
+  seriesMap: Map<string, { day: string; messages: number }>;
+  leaderboard: {
+    rank: number;
+    userId: string;
+    username: string;
+    displayName: string;
+    avatarUrl: string;
+    messageCount: number;
+    voiceMinutes: number;
+    score: number;
+    joinedAt: null;
+  }[];
+}
+
+let aggCache: { exp: number; data: AggregatedStats } | null = null;
+
+async function getAggregatedActivity(
+  guildId: string,
+  channels: ReturnType<typeof mapChannels>
+): Promise<AggregatedStats> {
+  const now = Date.now();
+  if (aggCache && aggCache.exp > now) return aggCache.data;
+
+  const textChannels = channels.filter((c) => c.isPublicChat && c.type === 'text');
+  // Prioritize main chat / general channels first, cap to 6 to stay fast and avoid rate limits
+  const prioritized = [...textChannels]
+    .sort((a, b) => {
+      const score = (n: string) =>
+        /^chat$|main[- ]?chat|general/i.test(n) ? 0 : /chat/i.test(n) ? 1 : 2;
+      return score(a.name) - score(b.name) || a.position - b.position;
+    })
+    .slice(0, 6);
+
+  const results = await Promise.all(
+    prioritized.map(async (ch) => ({
+      ch,
+      msgs: (await discordGet<RawMessage[]>(`/channels/${ch.id}/messages?limit=100`, 60_000)) || [],
+    }))
+  );
+
+  const dayMap = new Map<string, { day: string; messages: number }>();
+  const userMap = new Map<
+    string,
+    { userId: string; username: string; displayName: string; avatarUrl: string; count: number }
+  >();
+  const topTextChannels: { id: string; name: string; category: string | null; messages: number }[] = [];
+  let earliest = Date.now();
+  let totalMessages = 0;
+
+  for (const { ch, msgs } of results) {
+    const humanMsgs = msgs.filter((m) => !m.author.bot);
+    topTextChannels.push({
+      id: ch.id,
+      name: ch.name,
+      category: ch.parentName,
+      messages: humanMsgs.length,
+    });
+    totalMessages += humanMsgs.length;
+
+    for (const m of humanMsgs) {
+      const ts = Date.parse(m.timestamp);
+      if (!Number.isNaN(ts) && ts < earliest) earliest = ts;
+      const day = m.timestamp.slice(0, 10);
+      const d = dayMap.get(day) || { day, messages: 0 };
+      d.messages += 1;
+      dayMap.set(day, d);
+
+      const u = userMap.get(m.author.id) || {
+        userId: m.author.id,
+        username: m.author.username,
+        displayName: m.author.global_name || m.author.username,
+        avatarUrl: avatarUrl(m.author),
+        count: 0,
+      };
+      u.count += 1;
+      userMap.set(m.author.id, u);
+    }
+  }
+
+  topTextChannels.sort((a, b) => b.messages - a.messages);
+  const leaderboard = Array.from(userMap.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 50)
+    .map((u, idx) => ({
+      rank: idx + 1,
+      userId: u.userId,
+      username: u.username,
+      displayName: u.displayName,
+      avatarUrl: u.avatarUrl,
+      messageCount: u.count,
+      voiceMinutes: 0,
+      score: u.count,
+      joinedAt: null,
+    }));
+
+  const data: AggregatedStats = {
+    trackingStartedAt: new Date(earliest).toISOString(),
+    messagesTracked: totalMessages,
+    topTextChannels,
+    seriesMap: dayMap,
+    leaderboard,
+  };
+  aggCache = { exp: now + 60_000, data };
+  return data;
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const url = new URL(req.url || '/api/health', 'http://localhost');
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
@@ -472,12 +617,25 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }));
     }
 
+    const [agg, updates] = guild
+      ? await Promise.all([
+          getAggregatedActivity(guild.id, channels),
+          getRealAnnouncements(channels),
+        ])
+      : [null, []];
+
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const messagesToday = agg?.seriesMap.get(todayKey)?.messages || 0;
+    const overviewObj = buildOverview(guild, channels);
+    overviewObj.counts.messagesToday = messagesToday;
+    if (agg) overviewObj.trackingStartedAt = agg.trackingStartedAt;
+
     sendJson(res, 200, {
-      overview: buildOverview(guild, channels),
+      overview: overviewObj,
       settings: SITE_SETTINGS,
       activity,
-      leaderboardPreview: [],
-      updatesPreview: [],
+      leaderboardPreview: agg?.leaderboard.slice(0, 5) || [],
+      updatesPreview: updates.slice(0, 3),
       voicePreview: [],
       team,
     }, 20);
@@ -570,7 +728,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (pathname === '/api/leaderboard') {
-    sendJson(res, 200, { period: 'all', sort: 'combined', trackingStartedAt: new Date().toISOString(), entries: [] }, 15);
+    const sortRaw = url.searchParams.get('sort') || 'combined';
+    const periodRaw = url.searchParams.get('period') || 'all';
+    const { guild, channels: rawChannels } = await resolveGuild();
+    const channels = mapChannels(rawChannels);
+    const agg = guild ? await getAggregatedActivity(guild.id, channels) : null;
+    sendJson(res, 200, {
+      period: periodRaw,
+      sort: sortRaw,
+      trackingStartedAt: agg?.trackingStartedAt || new Date().toISOString(),
+      entries: agg?.leaderboard || [],
+    }, 30);
     return;
   }
 
@@ -685,23 +853,55 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (pathname === '/api/updates') {
-    sendJson(res, 200, { updates: [] }, 15);
+    const category = url.searchParams.get('category') || 'all';
+    const { channels: rawChannels } = await resolveGuild();
+    const all = await getRealAnnouncements(mapChannels(rawChannels));
+    const updates = category === 'all' ? all : all.filter((u) => u.category === category);
+    sendJson(res, 200, { updates }, 30);
     return;
   }
 
   if (pathname === '/api/stats') {
+    const rangeRaw = url.searchParams.get('range') || 'daily';
     const { guild, channels: rawChannels } = await resolveGuild();
+    const channels = mapChannels(rawChannels);
+    const agg = guild ? await getAggregatedActivity(guild.id, channels) : null;
+    const overviewObj = buildOverview(guild, channels);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    if (agg) {
+      overviewObj.counts.messagesToday = agg.seriesMap.get(todayKey)?.messages || 0;
+      overviewObj.trackingStartedAt = agg.trackingStartedAt;
+    }
+
+    const totalMembers = guild?.approximate_member_count || 0;
+    const onlineMembers = guild?.approximate_presence_count || 0;
+    const series = agg
+      ? Array.from(agg.seriesMap.values())
+          .sort((a, b) => a.day.localeCompare(b.day))
+          .map((d) => ({
+            day: d.day,
+            totalMembers,
+            onlineMembers: d.day === todayKey ? onlineMembers : 0,
+            messages: d.messages,
+            voiceMinutes: 0,
+          }))
+      : [];
+
     sendJson(res, 200, {
-      overview: buildOverview(guild, mapChannels(rawChannels)),
+      overview: overviewObj,
       analytics: {
-        trackingStartedAt: new Date().toISOString(),
-        range: 'daily',
-        series: [],
-        topTextChannels: [],
+        trackingStartedAt: agg?.trackingStartedAt || new Date().toISOString(),
+        range: rangeRaw === 'weekly' || rangeRaw === 'monthly' ? rangeRaw : 'daily',
+        series,
+        topTextChannels: agg?.topTextChannels || [],
         topVoiceChannels: [],
-        totals: { messagesTracked: 0, voiceMinutesTracked: 0, knownMembers: 0 },
+        totals: {
+          messagesTracked: agg?.messagesTracked || 0,
+          voiceMinutesTracked: 0,
+          knownMembers: totalMembers,
+        },
       },
-    }, 15);
+    }, 30);
     return;
   }
 
