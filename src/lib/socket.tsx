@@ -32,15 +32,53 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const apiBase = ((import.meta as { env?: { VITE_API_URL?: string } }).env?.VITE_API_URL || '').replace(/\/$/, '');
+    let wsConnected = false;
+
+    const loadRestFallback = () => {
+      fetch(`${apiBase}/api/overview`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || wsConnected) return;
+          if (data.overview) {
+            setOverview(data.overview);
+            setBotHealth({
+              status: data.overview.status,
+              guildId: data.overview.guild?.id || null,
+              guildName: data.overview.guild?.name || null,
+              pingMs: null,
+              uptimeSeconds: 0,
+              lastError: null,
+              intents: { guildMembers: false, guildPresences: false, messageContent: true },
+              connectedAt: null,
+              lastEventAt: new Date().toISOString(),
+            });
+            setSocketConnected(data.overview.status === 'connected');
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadRestFallback();
+    const pollId = setInterval(() => {
+      if (!wsConnected) loadRestFallback();
+    }, 15_000);
+
     const s = io(apiBase || undefined, {
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionDelay: 1500,
+      reconnectionAttempts: 3,
+      reconnectionDelay: 2000,
     });
     setSocket(s);
 
-    s.on('connect', () => setSocketConnected(true));
-    s.on('disconnect', () => setSocketConnected(false));
+    s.on('connect', () => {
+      wsConnected = true;
+      setSocketConnected(true);
+    });
+    s.on('disconnect', () => {
+      wsConnected = false;
+      loadRestFallback();
+    });
     s.on('status', (health: BotHealth) => setBotHealth(health));
     s.on('overview', (ov: GuildOverview) => setOverview(ov));
     s.on('voice:update', (voice: VoiceChannelState[]) => setVoiceChannels(voice));
@@ -49,6 +87,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
+      clearInterval(pollId);
       s.disconnect();
     };
   }, []);

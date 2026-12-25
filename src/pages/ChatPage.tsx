@@ -65,6 +65,23 @@ export function ChatPage() {
   }, []);
 
   useEffect(() => {
+    if (!activeChannel?.id) return;
+    const poll = setInterval(() => {
+      if (socket?.connected) return;
+      api
+        .getChatMessages(activeChannel.id)
+        .then((res) => {
+          setMessages(res.messages);
+          if (shouldStickRef.current) {
+            requestAnimationFrame(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }));
+          }
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => clearInterval(poll);
+  }, [activeChannel?.id, socket]);
+
+  useEffect(() => {
     if (!socket) return;
 
     const onChannelUpdate = (all: ChannelInfo[]) => {

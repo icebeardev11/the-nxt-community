@@ -4,7 +4,11 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|bg-winter\\.jpg|favicon\\.ico).*)",
+      "source": "/api/(.*)",
+      "destination": "/api/index.ts"
+    },
+    {
+      "source": "/((?!api/|assets/|bg-winter\\.jpg|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],
