@@ -46,17 +46,26 @@ function sendJson(res: ServerResponse, status: number, body: unknown, cacheSec =
   res.end(JSON.stringify(body));
 }
 
-async function discordGet<T>(path: string): Promise<T | null> {
+const apiCache = new Map<string, { exp: number; data: unknown }>();
+
+async function discordGet<T>(path: string, ttlMs = 15_000): Promise<T | null> {
   const t = token();
   if (!t) return null;
+  const now = Date.now();
+  const cached = apiCache.get(path);
+  if (cached && cached.exp > now) {
+    return cached.data as T;
+  }
   try {
     const r = await fetch(`${DISCORD_API}${path}`, {
       headers: { Authorization: `Bot ${t}` },
     });
-    if (!r.ok) return null;
-    return (await r.json()) as T;
+    if (!r.ok) return (cached?.data as T) ?? null;
+    const data = (await r.json()) as T;
+    apiCache.set(path, { exp: now + ttlMs, data });
+    return data;
   } catch {
-    return null;
+    return (cached?.data as T) ?? null;
   }
 }
 
@@ -187,7 +196,7 @@ function mapChannels(raw: RawChannel[]) {
 async function getTeam() {
   return Promise.all(
     OWNERS.map(async (entry) => {
-      const user = await discordGet<RawUser>(`/users/${entry.id}`);
+      const user = await discordGet<RawUser>(`/users/${entry.id}`, 300_000);
       const profileUrl = `https://discord.com/users/${entry.id}`;
       if (!user) {
         return {
@@ -302,7 +311,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }[] = [];
 
     if (chatCh) {
-      const recent = (await discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`)) || [];
+      const recent = (await discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`, 10_000)) || [];
       activity = recent
         .filter((m) => !m.author.bot)
         .slice(0, 8)
