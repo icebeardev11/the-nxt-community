@@ -22,11 +22,18 @@ export function VoicePage() {
   const [, setTick] = useState(0);
 
   useEffect(() => {
-    api
-      .getVoice()
-      .then((res) => setFallbackVoice(res.channels))
-      .catch(() => {});
-  }, []);
+    const load = () => {
+      api
+        .getVoice()
+        .then((res) => setFallbackVoice(res.channels))
+        .catch(() => {});
+    };
+    load();
+    const id = setInterval(() => {
+      if (!socketConnected) load();
+    }, 10_000);
+    return () => clearInterval(id);
+  }, [socketConnected]);
 
   // Re-render every 15s to update elapsed durations cleanly
   useEffect(() => {

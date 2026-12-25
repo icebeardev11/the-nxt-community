@@ -224,11 +224,154 @@ async function getTeam() {
   );
 }
 
-function buildOverview(guild: RawGuild | null, channels: ReturnType<typeof mapChannels>) {
+interface RawVoiceState {
+  user_id: string;
+  channel_id: string | null;
+  self_mute?: boolean;
+  self_deaf?: boolean;
+  mute?: boolean;
+  deaf?: boolean;
+  self_stream?: boolean;
+  self_video?: boolean;
+  suppress?: boolean;
+  member?: {
+    user?: RawUser;
+    nick?: string | null;
+  };
+}
+
+let voiceCache: { exp: number; states: RawVoiceState[] } | null = null;
+
+async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
+  const t = token();
+  if (!t || !guildId) return [];
+  const now = Date.now();
+  if (voiceCache && voiceCache.exp > now) return voiceCache.states;
+
+  const states = await new Promise<RawVoiceState[]>((resolve) => {
+    let settled = false;
+    let ws: WebSocket | null = null;
+
+    const finish = (result: RawVoiceState[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore close errors
+      }
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => finish(voiceCache?.states || []), 4800);
+
+    try {
+      ws = new WebSocket('wss://gateway.discord.gg/?v=10&encoding=json');
+      ws.onmessage = (ev) => {
+        try {
+          const payload = JSON.parse(String(ev.data)) as {
+            op: number;
+            t?: string;
+            d?: { id?: string; voice_states?: RawVoiceState[] };
+          };
+          if (payload.op === 10) {
+            ws?.send(
+              JSON.stringify({
+                op: 2,
+                d: {
+                  token: t,
+                  intents: (1 << 0) | (1 << 7), // GUILDS | GUILD_VOICE_STATES
+                  properties: { os: 'linux', browser: 'the-nxt-web', device: 'the-nxt-web' },
+                },
+              })
+            );
+          } else if (payload.op === 0 && payload.t === 'GUILD_CREATE' && payload.d?.id === guildId) {
+            finish((payload.d.voice_states || []).filter((vs) => Boolean(vs.channel_id)));
+          }
+        } catch {
+          // ignore malformed frames
+        }
+      };
+      ws.onerror = () => finish(voiceCache?.states || []);
+      ws.onclose = () => finish(voiceCache?.states || []);
+    } catch {
+      finish(voiceCache?.states || []);
+    }
+  });
+
+  voiceCache = { exp: Date.now() + 12_000, states };
+  return states;
+}
+
+async function buildLiveVoiceChannels(guildId: string, channels: ReturnType<typeof mapChannels>) {
+  const voiceChannels = channels.filter((c) => (c.type === 'voice' || c.type === 'stage') && c.isPublicVoice);
+  const rawStates = await fetchLiveVoiceStates(guildId);
+
+  const byChannel = new Map<string, RawVoiceState[]>();
+  for (const vs of rawStates) {
+    if (!vs.channel_id) continue;
+    const arr = byChannel.get(vs.channel_id) || [];
+    arr.push(vs);
+    byChannel.set(vs.channel_id, arr);
+  }
+
+  // Hydrate any missing member user objects in parallel (cached in memory)
+  const hydrated = await Promise.all(
+    rawStates.map(async (vs) => {
+      if (vs.member?.user) return [vs.user_id, vs.member] as const;
+      const m = await discordGet<{ user?: RawUser; nick?: string | null }>(
+        `/guilds/${guildId}/members/${vs.user_id}`,
+        300_000
+      );
+      return [vs.user_id, m || null] as const;
+    })
+  );
+  const memberMap = new Map(hydrated);
+
+  return voiceChannels
+    .map((ch) => {
+      const states = byChannel.get(ch.id) || [];
+      const participants = states.map((vs) => {
+        const m = memberMap.get(vs.user_id) || vs.member || null;
+        const u = m?.user || null;
+        return {
+          userId: vs.user_id,
+          username: u?.username || 'member',
+          displayName: m?.nick || u?.global_name || u?.username || 'Discord Member',
+          avatarUrl: u ? avatarUrl(u) : `https://cdn.discordapp.com/embed/avatars/0.png`,
+          status: 'online' as const,
+          selfMute: Boolean(vs.self_mute),
+          selfDeaf: Boolean(vs.self_deaf),
+          serverMute: Boolean(vs.mute),
+          serverDeaf: Boolean(vs.deaf),
+          streaming: Boolean(vs.self_stream),
+          selfVideo: Boolean(vs.self_video),
+          suppress: Boolean(vs.suppress),
+          joinedAt: new Date().toISOString(),
+        };
+      });
+      return {
+        ...ch,
+        participants,
+      };
+    })
+    .sort((a, b) => b.participants.length - a.participants.length || a.position - b.position);
+}
+
+function buildOverview(
+  guild: RawGuild | null,
+  channels: ReturnType<typeof mapChannels>,
+  liveVoice?: Awaited<ReturnType<typeof buildLiveVoiceChannels>>
+) {
   const voiceChannels = channels.filter((c) => (c.type === 'voice' || c.type === 'stage') && c.isPublicVoice);
   const publicTextChannels = channels.filter(
     (c) => (c.type === 'text' || c.type === 'announcement') && c.isPublicChat
   );
+  const activeVoiceChannels = liveVoice ? liveVoice.filter((v) => v.participants.length > 0).length : 0;
+  const totalVoiceParticipants = liveVoice
+    ? liveVoice.reduce((acc, v) => acc + v.participants.length, 0)
+    : 0;
 
   return {
     configured: Boolean(token()),
@@ -254,9 +397,9 @@ function buildOverview(guild: RawGuild | null, channels: ReturnType<typeof mapCh
         }
       : null,
     counts: {
-      activeVoiceChannels: 0,
+      activeVoiceChannels,
       totalVoiceChannels: voiceChannels.length,
-      totalVoiceParticipants: 0,
+      totalVoiceParticipants,
       publicTextChannels: publicTextChannels.length,
       messagesToday: 0,
       voiceMinutesToday: 0,
@@ -329,15 +472,17 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }));
     }
 
+    const liveVoice = guild ? await buildLiveVoiceChannels(guild.id, channels) : [];
+
     sendJson(res, 200, {
-      overview: buildOverview(guild, channels),
+      overview: buildOverview(guild, channels, liveVoice),
       settings: SITE_SETTINGS,
       activity,
       leaderboardPreview: [],
       updatesPreview: [],
-      voicePreview: [],
+      voicePreview: liveVoice.filter((v) => v.participants.length > 0).slice(0, 6),
       team,
-    }, 10);
+    }, 8);
     return;
   }
 
@@ -414,10 +559,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   if (pathname === '/api/voice') {
     const { guild, channels: rawChannels } = await resolveGuild();
-    const channels = mapChannels(rawChannels)
-      .filter((c) => (c.type === 'voice' || c.type === 'stage') && c.isPublicVoice)
-      .map((c) => ({ ...c, participants: [] }));
-    sendJson(res, 200, { channels, status: guild ? 'connected' : 'unconfigured' }, 10);
+    const mapped = mapChannels(rawChannels);
+    const channels = guild ? await buildLiveVoiceChannels(guild.id, mapped) : [];
+    sendJson(res, 200, { channels, status: guild ? 'connected' : 'unconfigured' }, 8);
     return;
   }
 

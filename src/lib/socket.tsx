@@ -54,6 +54,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
             });
             setSocketConnected(data.overview.status === 'connected');
           }
+          if (Array.isArray(data.voicePreview) && data.voicePreview.length > 0) {
+            setVoiceChannels(data.voicePreview);
+          }
         })
         .catch(() => {});
     };
