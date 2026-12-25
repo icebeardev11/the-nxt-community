@@ -423,7 +423,7 @@ async function buildLiveVoiceChannels(guildId: string, channels: ReturnType<type
           streaming: Boolean(vs.self_stream),
           selfVideo: Boolean(vs.self_video),
           suppress: Boolean(vs.suppress),
-          joinedAt: new Date().toISOString(),
+          joinedAt: '',
         };
       });
       return {

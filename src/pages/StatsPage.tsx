@@ -84,15 +84,23 @@ export function StatsPage() {
           icon={<Activity className="h-4 w-4 text-live" />}
         />
         <StatCard
-          label="Messages Tracked"
+          label="Messages"
           value={analytics ? formatNumber(analytics.totals.messagesTracked) : '—'}
-          sublabel="Since tracking start"
+          sublabel="Recent activity"
           icon={<MessageSquare className="h-4 w-4" />}
         />
         <StatCard
-          label="Voice Time Tracked"
-          value={analytics ? formatDuration(analytics.totals.voiceMinutesTracked) : '—'}
-          sublabel="Cumulative sessions"
+          label={analytics && analytics.totals.voiceMinutesTracked > 0 ? 'Voice Time Tracked' : 'In Voice Now'}
+          value={
+            analytics && analytics.totals.voiceMinutesTracked > 0
+              ? formatDuration(analytics.totals.voiceMinutesTracked)
+              : formatNumber(liveOverview?.counts?.totalVoiceParticipants ?? 0)
+          }
+          sublabel={
+            analytics && analytics.totals.voiceMinutesTracked > 0
+              ? 'Cumulative sessions'
+              : `${liveOverview?.counts?.activeVoiceChannels ?? 0} active channels`
+          }
           icon={<Mic className="h-4 w-4" />}
         />
       </section>
@@ -168,49 +176,51 @@ export function StatsPage() {
             </div>
           </div>
 
-          {/* Voice Activity */}
-          <div className="surface-panel p-5 space-y-4 lg:col-span-2">
-            <div>
-              <h2 className="text-[14px] font-semibold text-ink">Voice Activity</h2>
-              <p className="text-[12px] text-ink-muted">Total voice minutes recorded per day</p>
+          {/* Voice Activity (shown when session data is tracked) */}
+          {analytics.totals.voiceMinutesTracked > 0 && (
+            <div className="surface-panel p-5 space-y-4 lg:col-span-2">
+              <div>
+                <h2 className="text-[14px] font-semibold text-ink">Voice Activity</h2>
+                <p className="text-[12px] text-ink-muted">Total voice minutes recorded per day</p>
+              </div>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={analytics.series}>
+                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                    <XAxis dataKey="day" stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
+                    <YAxis stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#141417',
+                        border: '1px solid rgba(255,255,255,0.12)',
+                        borderRadius: 8,
+                        fontSize: 12,
+                        color: '#f4f4f5',
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="voiceMinutes"
+                      name="Voice Minutes"
+                      stroke="#22c55e"
+                      fill="rgba(34,197,94,0.08)"
+                      strokeWidth={1.75}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
             </div>
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={analytics.series}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                  <XAxis dataKey="day" stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#71717a" fontSize={11} tickLine={false} axisLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#141417',
-                      border: '1px solid rgba(255,255,255,0.12)',
-                      borderRadius: 8,
-                      fontSize: 12,
-                      color: '#f4f4f5',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="voiceMinutes"
-                    name="Voice Minutes"
-                    stroke="#22c55e"
-                    fill="rgba(34,197,94,0.08)"
-                    strokeWidth={1.75}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          )}
         </div>
       )}
 
       {/* Top Text & Voice Channels */}
       {analytics && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className={cn('grid grid-cols-1 gap-5', analytics.topVoiceChannels.length > 0 && 'lg:grid-cols-2')}>
           <div className="surface-panel overflow-hidden">
             <div className="px-4 py-3 divider-b text-[13.5px] font-semibold text-ink">Most Active Text Channels</div>
             {analytics.topTextChannels.length === 0 ? (
-              <div className="p-6 text-[13px] text-ink-muted">No public text channel data yet.</div>
+              <div className="p-6 text-[13px] text-ink-muted">No text channel data yet.</div>
             ) : (
               <div className="divide-y divide-border">
                 {analytics.topTextChannels.map((c) => (
@@ -223,11 +233,9 @@ export function StatsPage() {
             )}
           </div>
 
-          <div className="surface-panel overflow-hidden">
-            <div className="px-4 py-3 divider-b text-[13.5px] font-semibold text-ink">Most Active Voice Channels</div>
-            {analytics.topVoiceChannels.length === 0 ? (
-              <div className="p-6 text-[13px] text-ink-muted">No voice session data yet.</div>
-            ) : (
+          {analytics.topVoiceChannels.length > 0 && (
+            <div className="surface-panel overflow-hidden">
+              <div className="px-4 py-3 divider-b text-[13.5px] font-semibold text-ink">Most Active Voice Channels</div>
               <div className="divide-y divide-border">
                 {analytics.topVoiceChannels.map((c) => (
                   <div key={c.id} className="px-4 py-2.5 flex items-center justify-between text-[13px]">
@@ -238,8 +246,8 @@ export function StatsPage() {
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
     </div>

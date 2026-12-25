@@ -35,6 +35,8 @@ export function LeaderboardPage() {
     };
   }, [period, sortBy]);
 
+  const hasVoiceData = entries.some((e) => e.voiceMinutes > 0);
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -71,11 +73,16 @@ export function LeaderboardPage() {
 
         <div className="inline-flex rounded-[8px] border border-border bg-surface p-0.5">
           {(
-            [
-              ['combined', 'Overall'],
-              ['messages', 'Messages'],
-              ['voice', 'Voice Time'],
-            ] as [SortBy, string][]
+            hasVoiceData
+              ? ([
+                  ['combined', 'Overall'],
+                  ['messages', 'Messages'],
+                  ['voice', 'Voice Time'],
+                ] as [SortBy, string][])
+              : ([
+                  ['combined', 'Overall'],
+                  ['messages', 'Messages'],
+                ] as [SortBy, string][])
           ).map(([val, label]) => (
             <button
               key={val}
@@ -96,8 +103,8 @@ export function LeaderboardPage() {
       ) : entries.length === 0 ? (
         <EmptyState
           icon={<Trophy className="h-4.5 w-4.5" />}
-          title="No tracked activity yet"
-          description="As members send messages and participate in voice channels, rankings will populate here automatically."
+          title="No activity recorded yet"
+          description="Rankings update automatically as members chat in the server."
         />
       ) : (
         <div className="surface-panel overflow-x-auto">
@@ -107,7 +114,7 @@ export function LeaderboardPage() {
                 <th className="py-3 pl-4 pr-3 w-14">Rank</th>
                 <th className="py-3 px-3">Member</th>
                 <th className="py-3 px-3 text-right">Messages</th>
-                <th className="py-3 px-3 text-right">Voice Time</th>
+                {hasVoiceData && <th className="py-3 px-3 text-right">Voice Time</th>}
                 <th className="py-3 pl-3 pr-4 text-right">Score</th>
               </tr>
             </thead>
@@ -127,9 +134,11 @@ export function LeaderboardPage() {
                   <td className="py-3 px-3 text-right text-ink-secondary tabular-nums">
                     {formatNumber(entry.messageCount)}
                   </td>
-                  <td className="py-3 px-3 text-right text-ink-secondary tabular-nums">
-                    {formatDuration(entry.voiceMinutes)}
-                  </td>
+                  {hasVoiceData && (
+                    <td className="py-3 px-3 text-right text-ink-secondary tabular-nums">
+                      {formatDuration(entry.voiceMinutes)}
+                    </td>
+                  )}
                   <td className="py-3 pl-3 pr-4 text-right font-medium text-ink tabular-nums">
                     {formatNumber(entry.score)}
                   </td>

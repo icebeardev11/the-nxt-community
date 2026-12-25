@@ -114,10 +114,12 @@ export function MembersPage() {
                 </div>
               )}
 
-              <div className="pt-2 divider-t flex items-center justify-between text-[11.5px] text-ink-muted tabular-nums">
-                <span>{formatNumber(m.messageCount)} messages</span>
-                <span>{formatDuration(m.voiceMinutes)} voice</span>
-              </div>
+              {(m.messageCount > 0 || m.voiceMinutes > 0) && (
+                <div className="pt-2 divider-t flex items-center justify-between text-[11.5px] text-ink-muted tabular-nums">
+                  <span>{formatNumber(m.messageCount)} messages</span>
+                  {m.voiceMinutes > 0 && <span>{formatDuration(m.voiceMinutes)} voice</span>}
+                </div>
+              )}
             </Link>
           ))}
         </div>

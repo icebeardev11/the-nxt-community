@@ -184,7 +184,7 @@ function VoiceChannelCard({ channel, active }: { channel: VoiceChannelState; act
                 <div className="min-w-0">
                   <div className="text-[13px] font-medium text-ink truncate">{p.displayName}</div>
                   <div className="text-[11px] text-ink-muted tabular-nums">
-                    In channel for {formatElapsedSince(p.joinedAt)}
+                    {p.joinedAt ? `In channel for ${formatElapsedSince(p.joinedAt)}` : channel.type === 'stage' ? 'In stage' : 'In voice'}
                   </div>
                 </div>
               </Link>
