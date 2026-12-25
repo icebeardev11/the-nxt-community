@@ -264,7 +264,7 @@ async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
       resolve(result);
     };
 
-    const timer = setTimeout(() => finish(voiceCache?.states || []), 4800);
+    const timer = setTimeout(() => finish(voiceCache?.states || []), 9500);
 
     try {
       ws = new WebSocket('wss://gateway.discord.gg/?v=10&encoding=json');
@@ -300,7 +300,7 @@ async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
     }
   });
 
-  voiceCache = { exp: Date.now() + 12_000, states };
+  voiceCache = { exp: Date.now() + 20_000, states };
   return states;
 }
 
@@ -561,7 +561,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const { guild, channels: rawChannels } = await resolveGuild();
     const mapped = mapChannels(rawChannels);
     const channels = guild ? await buildLiveVoiceChannels(guild.id, mapped) : [];
-    sendJson(res, 200, { channels, status: guild ? 'connected' : 'unconfigured' }, 8);
+    sendJson(res, 200, { channels, status: guild ? 'connected' : 'unconfigured' }, 15);
     return;
   }
 
