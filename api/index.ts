@@ -509,14 +509,14 @@ async function getAggregatedActivity(
   if (aggCache && aggCache.exp > now) return aggCache.data;
 
   const textChannels = channels.filter((c) => c.isPublicChat && c.type === 'text');
-  // Prioritize main chat / general channels first, cap to 6 to stay fast and avoid rate limits
+  // Prioritize main chat / general channels first, cap to 4 to stay fast and avoid rate limits
   const prioritized = [...textChannels]
     .sort((a, b) => {
       const score = (n: string) =>
-        /^chat$|main[- ]?chat|general/i.test(n) ? 0 : /chat/i.test(n) ? 1 : 2;
+        /^chat$|main[- ]?chat|general|﹒chat/i.test(n) ? 0 : /chat/i.test(n) ? 1 : 2;
       return score(a.name) - score(b.name) || a.position - b.position;
     })
-    .slice(0, 6);
+    .slice(0, 4);
 
   const results = await Promise.all(
     prioritized.map(async (ch) => ({
@@ -618,56 +618,41 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (pathname === '/api/overview') {
-    const [{ guild, channels: rawChannels }] = await Promise.all([resolveGuild()]);
-    const team = await getTeam(gatewayCache?.presences);
+    const { guild, channels: rawChannels } = await resolveGuild();
     const channels = mapChannels(rawChannels);
     const chatCh =
-      channels.find((c) => c.isPublicChat && c.name.toLowerCase() === 'chat') ||
+      channels.find((c) => c.isPublicChat && /﹒chat|^chat$/i.test(c.name)) ||
       channels.find((c) => c.isPublicChat && c.name.toLowerCase().includes('chat')) ||
       channels.find((c) => c.isPublicChat) ||
       null;
 
-    let activity: {
-      id: string;
-      type: 'message';
-      actorName: string;
-      actorId: string;
-      actorAvatar: string;
-      targetName: string;
-      detail: string;
-      timestamp: string;
-    }[] = [];
+    // Fetch everything in parallel in ONE round-trip instead of chaining serially
+    const [team, recent, agg, updates] = await Promise.all([
+      getTeam(gatewayCache?.presences),
+      chatCh ? discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`, 15_000) : Promise.resolve(null),
+      guild ? getAggregatedActivity(guild.id, channels) : Promise.resolve(null),
+      guild ? getRealAnnouncements(channels) : Promise.resolve([]),
+    ]);
 
-    if (chatCh) {
-      const recent = (await discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`, 10_000)) || [];
-      activity = recent
-        .filter((m) => !m.author.bot)
-        .slice(0, 8)
-        .map((m) => ({
-          id: m.id,
-          type: 'message' as const,
-          actorName: m.author.global_name || m.author.username,
-          actorId: m.author.id,
-          actorAvatar: avatarUrl(m.author),
-          targetName: chatCh.name,
-          detail: m.content
-            ? `in #${chatCh.name}: "${m.content.slice(0, 64)}${m.content.length > 64 ? '…' : ''}"`
-            : `sent a message in #${chatCh.name}`,
-          timestamp: m.timestamp,
-        }));
-    }
-
-    const [agg, updates] = guild
-      ? await Promise.all([
-          getAggregatedActivity(guild.id, channels),
-          getRealAnnouncements(channels),
-        ])
-      : [null, []];
+    const activity = (recent || [])
+      .filter((m) => !m.author.bot)
+      .slice(0, 8)
+      .map((m) => ({
+        id: m.id,
+        type: 'message' as const,
+        actorName: m.author.global_name || m.author.username,
+        actorId: m.author.id,
+        actorAvatar: avatarUrl(m.author),
+        targetName: chatCh?.name || 'chat',
+        detail: m.content
+          ? `in #${chatCh?.name || 'chat'}: "${m.content.slice(0, 64)}${m.content.length > 64 ? '…' : ''}"`
+          : `sent a message in #${chatCh?.name || 'chat'}`,
+        timestamp: m.timestamp,
+      }));
 
     const todayKey = new Date().toISOString().slice(0, 10);
-    const messagesToday = agg?.seriesMap.get(todayKey)?.messages || 0;
     const overviewObj = buildOverview(guild, channels);
-    overviewObj.counts.messagesToday = messagesToday;
+    overviewObj.counts.messagesToday = agg?.seriesMap.get(todayKey)?.messages || 0;
     if (agg) overviewObj.trackingStartedAt = agg.trackingStartedAt;
 
     sendJson(res, 200, {

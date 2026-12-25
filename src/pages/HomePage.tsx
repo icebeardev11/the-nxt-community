@@ -45,7 +45,7 @@ export function HomePage() {
         setLeaderboard(res.leaderboardPreview);
         setUpdates(res.updatesPreview);
         setInitialVoice(res.voicePreview);
-        setTeam(res.team || []);
+        setTeam((prev) => (prev.length > 0 ? prev : res.team || []));
         setError(null);
       })
       .catch((err) => {
@@ -55,8 +55,24 @@ export function HomePage() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    // Always load live Owner presence status from /api/team (works reliably on Vercel)
+    const loadTeam = () => {
+      api
+        .getTeam()
+        .then((res) => {
+          if (active && Array.isArray(res.team) && res.team.length > 0) {
+            setTeam(res.team);
+          }
+        })
+        .catch(() => {});
+    };
+    loadTeam();
+    const teamTimer = setInterval(loadTeam, 30_000);
+
     return () => {
       active = false;
+      clearInterval(teamTimer);
     };
   }, []);
 
