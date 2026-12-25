@@ -155,9 +155,9 @@ export function ChatPage() {
 
   return (
     <div className="h-[calc(100vh-4rem)] max-w-4xl mx-auto px-0 sm:px-6 sm:py-5 flex flex-col">
-      <section className="relative flex-1 min-h-0 flex flex-col overflow-hidden sm:rounded-2xl sm:border sm:border-white/12 bg-[#0c1018]/72 backdrop-blur-xl shadow-2xl">
+      <section className="relative flex-1 min-h-0 flex flex-col overflow-hidden sm:rounded-2xl sm:border sm:border-white/12 bg-[#0c1018]/86 md:bg-[#0c1018]/72 md:backdrop-blur-xl shadow-2xl">
         {/* Focused #chat Header */}
-        <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3 divider-b bg-[#0d121c]/65 backdrop-blur-md shrink-0">
+        <div className="h-14 px-4 sm:px-6 flex items-center justify-between gap-3 divider-b bg-[#0d121c]/88 md:bg-[#0d121c]/65 md:backdrop-blur-md shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-7 w-7 rounded-lg bg-sky-500/12 border border-sky-400/25 flex items-center justify-center text-sky-400 shrink-0">
               <Hash className="h-4 w-4" />

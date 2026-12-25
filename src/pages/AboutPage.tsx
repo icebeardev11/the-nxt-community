@@ -109,7 +109,7 @@ export function AboutPage() {
   return (
     <div className="space-y-8">
       {/* Hero Banner Card */}
-      <section className="overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f17]/72 backdrop-blur-xl shadow-2xl">
+      <section className="overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f17]/84 md:bg-[#0b0f17]/72 md:backdrop-blur-xl shadow-2xl">
         <div className="relative h-36 sm:h-44 w-full overflow-hidden">
           <img
             src={guild?.bannerUrl || '/bg-winter.jpg'}

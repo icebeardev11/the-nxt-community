@@ -84,7 +84,7 @@ export function HomePage() {
   return (
     <div className="space-y-10">
       {/* Iconic Discord Server Profile Hero Card */}
-      <section className="overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f17]/72 backdrop-blur-xl shadow-2xl">
+      <section className="overflow-hidden rounded-2xl border border-white/12 bg-[#0b0f17]/84 md:bg-[#0b0f17]/72 md:backdrop-blur-xl shadow-2xl">
         {/* Top Banner Area */}
         <div className="relative h-44 sm:h-56 w-full overflow-hidden">
           <img

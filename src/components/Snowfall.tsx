@@ -15,6 +15,8 @@ export function Snowfall() {
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Skip canvas snowfall on mobile/small viewports to keep scrolling silky 60fps
+    if (window.innerWidth < 768) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');

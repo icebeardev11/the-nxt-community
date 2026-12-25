@@ -35,10 +35,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="relative min-h-screen flex flex-col text-ink">
       {/* Full-site winter night background */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden will-change-transform" aria-hidden="true">
         <img
           src="/bg-winter.jpg"
           alt=""
+          decoding="async"
           className="h-full w-full object-cover object-center"
         />
         <div
@@ -54,7 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Snowfall />
 
       {/* Top Navbar — real community website style */}
-      <header className="sticky top-0 z-40 h-16 bg-[#0b0f17]/60 backdrop-blur-xl divider-b">
+      <header className="sticky top-0 z-40 h-16 bg-[#0b0f17]/88 md:bg-[#0b0f17]/60 md:backdrop-blur-xl divider-b">
         <div className="h-full max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between gap-4">
           {/* Brand */}
           <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
@@ -170,7 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Clean community footer */}
       {!isChat && (
-        <footer className="relative z-10 divider-t mt-8 bg-[#0b0f17]/55 backdrop-blur-md">
+        <footer className="relative z-10 divider-t mt-8 bg-[#0b0f17]/80 md:bg-[#0b0f17]/55 md:backdrop-blur-md">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-[12.5px] text-ink-muted">
             <div className="flex items-center gap-3">
               {guildIcon ? (
