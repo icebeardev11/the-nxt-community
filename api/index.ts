@@ -284,10 +284,46 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (pathname === '/api/overview') {
     const [{ guild, channels: rawChannels }, team] = await Promise.all([resolveGuild(), getTeam()]);
     const channels = mapChannels(rawChannels);
+    const chatCh =
+      channels.find((c) => c.isPublicChat && c.name.toLowerCase() === 'chat') ||
+      channels.find((c) => c.isPublicChat && c.name.toLowerCase().includes('chat')) ||
+      channels.find((c) => c.isPublicChat) ||
+      null;
+
+    let activity: {
+      id: string;
+      type: 'message';
+      actorName: string;
+      actorId: string;
+      actorAvatar: string;
+      targetName: string;
+      detail: string;
+      timestamp: string;
+    }[] = [];
+
+    if (chatCh) {
+      const recent = (await discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`)) || [];
+      activity = recent
+        .filter((m) => !m.author.bot)
+        .slice(0, 8)
+        .map((m) => ({
+          id: m.id,
+          type: 'message' as const,
+          actorName: m.author.global_name || m.author.username,
+          actorId: m.author.id,
+          actorAvatar: avatarUrl(m.author),
+          targetName: chatCh.name,
+          detail: m.content
+            ? `in #${chatCh.name}: "${m.content.slice(0, 64)}${m.content.length > 64 ? '…' : ''}"`
+            : `sent a message in #${chatCh.name}`,
+          timestamp: m.timestamp,
+        }));
+    }
+
     sendJson(res, 200, {
       overview: buildOverview(guild, channels),
       settings: SITE_SETTINGS,
-      activity: [],
+      activity,
       leaderboardPreview: [],
       updatesPreview: [],
       voicePreview: [],
@@ -389,11 +425,48 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   if (pathname === '/api/members') {
     const { guild } = await resolveGuild();
+    const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const rawMembers = guild
+      ? (await discordGet<
+          {
+            user?: RawUser;
+            nick?: string | null;
+            joined_at?: string | null;
+            roles?: string[];
+          }[]
+        >(`/guilds/${guild.id}/members?limit=200`)) || []
+      : [];
+
+    const members = rawMembers
+      .filter((m) => m.user)
+      .map((m) => {
+        const u = m.user!;
+        return {
+          id: u.id,
+          username: u.username,
+          displayName: m.nick || u.global_name || u.username,
+          avatarUrl: avatarUrl(u),
+          bot: Boolean(u.bot),
+          status: 'offline' as const,
+          joinedAt: m.joined_at || null,
+          roles: [],
+          messageCount: 0,
+          voiceMinutes: 0,
+          lastSeenAt: null,
+        };
+      })
+      .filter(
+        (m) =>
+          !search ||
+          m.username.toLowerCase().includes(search) ||
+          m.displayName.toLowerCase().includes(search)
+      );
+
     sendJson(res, 200, {
-      members: [],
-      totalCount: guild?.approximate_member_count || 0,
-      intents: { guildMembers: false, guildPresences: false, messageContent: true },
-    }, 15);
+      members,
+      totalCount: guild?.approximate_member_count || members.length,
+      intents: { guildMembers: members.length > 0, guildPresences: false, messageContent: true },
+    }, 30);
     return;
   }
 
