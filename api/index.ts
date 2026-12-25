@@ -671,19 +671,32 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     const activity = (recent || [])
       .filter((m) => !m.author.bot)
-      .slice(0, 8)
-      .map((m) => ({
-        id: m.id,
-        type: 'message' as const,
-        actorName: m.author.global_name || m.author.username,
-        actorId: m.author.id,
-        actorAvatar: avatarUrl(m.author),
-        targetName: chatCh?.name || 'chat',
-        detail: m.content
-          ? `in #${chatCh?.name || 'chat'}: "${m.content.slice(0, 64)}${m.content.length > 64 ? '…' : ''}"`
-          : `sent a message in #${chatCh?.name || 'chat'}`,
-        timestamp: m.timestamp,
-      }));
+      .slice(0, 6)
+      .map((m) => {
+        const cleaned = (m.content || '')
+          .replace(/<a?:([a-zA-Z0-9_]+):\d+>/g, ':$1:')
+          .replace(/<@!?(\d+)>/g, '')
+          .trim();
+        const isUrlOnly = /^https?:\/\/\S+$/i.test(cleaned);
+        let detail = `sent a message in #${chatCh?.name || 'chat'}`;
+        if (isUrlOnly) {
+          detail = /gif|klipy|tenor/i.test(cleaned)
+            ? `shared a GIF in #${chatCh?.name || 'chat'}`
+            : `shared a link in #${chatCh?.name || 'chat'}`;
+        } else if (cleaned) {
+          detail = `in #${chatCh?.name || 'chat'}: "${cleaned.slice(0, 56)}${cleaned.length > 56 ? '…' : ''}"`;
+        }
+        return {
+          id: m.id,
+          type: 'message' as const,
+          actorName: m.author.global_name || m.author.username,
+          actorId: m.author.id,
+          actorAvatar: avatarUrl(m.author),
+          targetName: chatCh?.name || 'chat',
+          detail,
+          timestamp: m.timestamp,
+        };
+      });
 
     const todayKey = new Date().toISOString().slice(0, 10);
     const overviewObj = buildOverview(guild, channels);

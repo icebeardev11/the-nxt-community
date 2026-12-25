@@ -59,7 +59,7 @@ export function HomePage() {
   }, []);
 
   const activeVoice = (liveVoice.length > 0 ? liveVoice : initialVoice).filter((v) => v.participants.length > 0);
-  const activity = liveActivity.length > 0 ? liveActivity.slice(0, 7) : initialActivity.slice(0, 7);
+  const activity = liveActivity.length > 0 ? liveActivity.slice(0, 5) : initialActivity.slice(0, 5);
   const guild = liveOverview?.guild;
   const counts = liveOverview?.counts;
   const fullName = guild?.name || settings?.communityName || 'The NXT';
@@ -344,9 +344,9 @@ export function HomePage() {
               description="When someone hops into a voice or stage channel on Discord, they will show up here live."
             />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
               {activeVoice.slice(0, 4).map((vc) => (
-                <div key={vc.id} className="surface-panel p-5 space-y-4">
+                <div key={vc.id} className="surface-panel p-5 flex flex-col justify-between gap-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -377,6 +377,37 @@ export function HomePage() {
                   </div>
                 </div>
               ))}
+
+              {/* Balance grid cleanly when only 1 voice channel is active */}
+              {activeVoice.length === 1 && (
+                <Link
+                  to="/voice"
+                  className="surface-panel p-5 flex flex-col justify-between gap-4 group"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-[14.5px] font-semibold text-ink">Browse All Voice Channels</div>
+                      <div className="text-[12.5px] text-ink-muted">
+                        {counts
+                          ? `${counts.totalVoiceChannels - counts.activeVoiceChannels} open channels ready to join`
+                          : 'View every public voice and stage channel'}
+                      </div>
+                    </div>
+                    <ArrowRight className="h-4 w-4 text-ink-muted group-hover:text-ink group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                  </div>
+                  <div className="flex items-center gap-5 text-[12.5px] text-ink-secondary tabular-nums">
+                    <span>
+                      <strong className="text-ink font-semibold">{counts?.activeVoiceChannels ?? activeVoice.length}</strong> active
+                    </span>
+                    <span>
+                      <strong className="text-ink font-semibold">{counts?.totalVoiceParticipants ?? activeVoice[0].participants.length}</strong> listening
+                    </span>
+                    <span>
+                      <strong className="text-ink font-semibold">{counts?.totalVoiceChannels ?? '—'}</strong> total
+                    </span>
+                  </div>
+                </Link>
+              )}
             </div>
           )}
         </section>
@@ -384,8 +415,8 @@ export function HomePage() {
 
       {/* Two-Column Live Feed & Top Members */}
       <Reveal delay={110}>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <section className="lg:col-span-6 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          <section className="lg:col-span-6 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-semibold tracking-tight text-ink flex items-center gap-2">
                 <Trophy className="h-4 w-4 text-amber-300" />
@@ -396,17 +427,17 @@ export function HomePage() {
               </Link>
             </div>
 
-            <div className="surface-panel divide-y divide-border overflow-hidden">
+            <div className="surface-panel flex-1 divide-y divide-border overflow-hidden flex flex-col justify-between">
               {leaderboard.length === 0 ? (
                 <div className="p-8 text-center text-[13px] text-ink-muted">
-                  Rankings update automatically as members chat and spend time in voice.
+                  Rankings update automatically as members chat.
                 </div>
               ) : (
                 leaderboard.map((entry) => (
                   <Link
                     key={entry.userId}
                     to={`/members/${entry.userId}`}
-                    className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors"
+                    className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.04] transition-colors flex-1"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span
@@ -428,9 +459,9 @@ export function HomePage() {
                         <div className="text-[11.5px] text-ink-muted truncate">@{entry.username}</div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-4 text-[12px] text-ink-secondary tabular-nums shrink-0">
+                    <div className="flex items-center gap-3 text-[12px] text-ink-secondary tabular-nums shrink-0">
                       <span>{formatNumber(entry.messageCount)} msgs</span>
-                      <span>{formatDuration(entry.voiceMinutes)}</span>
+                      {entry.voiceMinutes > 0 && <span>{formatDuration(entry.voiceMinutes)}</span>}
                     </div>
                   </Link>
                 ))
@@ -438,7 +469,7 @@ export function HomePage() {
             </div>
           </section>
 
-          <section className="lg:col-span-6 space-y-4">
+          <section className="lg:col-span-6 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-[16px] font-semibold tracking-tight text-ink flex items-center gap-2">
                 <Activity className="h-4 w-4 text-sky-300" />
@@ -449,14 +480,14 @@ export function HomePage() {
               </Link>
             </div>
 
-            <div className="surface-panel divide-y divide-border overflow-hidden">
+            <div className="surface-panel flex-1 divide-y divide-border overflow-hidden flex flex-col justify-between">
               {activity.length === 0 ? (
                 <div className="p-8 text-center text-[13px] text-ink-muted">
-                  Waiting for live Discord events — messages, voice joins, and new members will appear here.
+                  Recent activity from the server will appear here.
                 </div>
               ) : (
                 activity.map((evt) => (
-                  <div key={evt.id} className="px-4 py-3 flex items-center gap-3">
+                  <div key={evt.id} className="px-4 py-3.5 flex items-center gap-3 flex-1">
                     <Avatar src={evt.actorAvatar} name={evt.actorName} size="sm" />
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] text-ink-secondary leading-snug truncate">
