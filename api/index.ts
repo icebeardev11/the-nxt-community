@@ -206,6 +206,7 @@ interface PersistedVoiceState {
   lastTickMs: number;
   trackingStartedAt: string;
   users: Record<string, PersistedVoiceUser>;
+  exists?: boolean;
 }
 
 const VOICE_BLOB_PATH = 'nxt-voice-state.json';
@@ -218,6 +219,7 @@ async function loadPersistedVoiceState(): Promise<PersistedVoiceState> {
     lastTickMs: now,
     trackingStartedAt: new Date(now).toISOString(),
     users: {},
+    exists: false,
   };
   if (!process.env.BLOB_READ_WRITE_TOKEN) return empty;
   try {
@@ -227,7 +229,8 @@ async function loadPersistedVoiceState(): Promise<PersistedVoiceState> {
     const r = await fetch(`${blob.url}?t=${now}`, { cache: 'no-store' });
     if (!r.ok) return empty;
     const parsed = (await r.json()) as PersistedVoiceState;
-    persistedVoiceCache = { exp: now + 15_000, data: parsed };
+    parsed.exists = true;
+    persistedVoiceCache = { exp: now + 10_000, data: parsed };
     return parsed;
   } catch {
     return empty;
@@ -241,12 +244,14 @@ async function recordVoiceTick(
   if (!process.env.BLOB_READ_WRITE_TOKEN) return state;
 
   const now = Date.now();
-  const elapsedMs = now - (state.lastTickMs || now);
-  // Only persist at most once every 25 seconds to keep writes efficient
-  if (elapsedMs < 25_000) return state;
+  const isFirstWrite = state.exists === false;
+  const elapsedMs = isFirstWrite ? 60_000 : now - (state.lastTickMs || now);
+
+  // Always write immediately on first initialization; afterward throttle to >= 20s
+  if (!isFirstWrite && elapsedMs < 20_000) return state;
 
   // Cap single gap at 15 minutes to avoid inflating times after quiet periods
-  const deltaMinutes = Math.min(elapsedMs / 60_000, 15);
+  const deltaMinutes = isFirstWrite ? 0.5 : Math.min(elapsedMs / 60_000, 15);
   const nextUsers: Record<string, PersistedVoiceUser> = { ...state.users };
   const activeSeen = new Set<string>();
 
@@ -269,18 +274,23 @@ async function recordVoiceTick(
     lastTickMs: now,
     trackingStartedAt: state.trackingStartedAt || new Date(now).toISOString(),
     users: nextUsers,
+    exists: true,
   };
 
   try {
-    await put(VOICE_BLOB_PATH, JSON.stringify(nextState), {
+    await put(VOICE_BLOB_PATH, JSON.stringify({
+      lastTickMs: nextState.lastTickMs,
+      trackingStartedAt: nextState.trackingStartedAt,
+      users: nextState.users,
+    }), {
       access: 'public',
       addRandomSuffix: false,
       allowOverwrite: true,
       contentType: 'application/json',
     });
-    persistedVoiceCache = { exp: now + 15_000, data: nextState };
-  } catch {
-    // non-fatal
+    persistedVoiceCache = { exp: now + 10_000, data: nextState };
+  } catch (err) {
+    console.error('[Blob] Failed to save voice state:', err instanceof Error ? err.message : String(err));
   }
   return nextState;
 }

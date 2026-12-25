@@ -12,6 +12,7 @@ export function formatNumber(n: number | null | undefined): string {
 
 export function formatDuration(minutes: number): string {
   if (!minutes || minutes <= 0) return '0m';
+  if (minutes < 1) return '<1m';
   const total = Math.round(minutes);
   const h = Math.floor(total / 60);
   const m = total % 60;
