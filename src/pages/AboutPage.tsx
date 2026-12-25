@@ -277,47 +277,112 @@ export function AboutPage() {
         </section>
       </Reveal>
 
-      {/* Owners Strip */}
-      {team.length > 0 && (
-        <Reveal delay={110}>
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
-                <Crown className="h-4.5 w-4.5 text-amber-300" />
-                Owners
-              </h2>
-              <Link to="/#team" className="text-[12.5px] text-ink-secondary hover:text-ink inline-flex items-center gap-1">
-                View on Home <ArrowRight className="h-3 w-3" />
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {team.map((m) => (
-                <a
-                  key={m.id}
-                  href={m.profileUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="surface-panel p-4 flex items-center gap-3.5 group"
-                >
-                  <Avatar src={m.avatarUrl} name={m.displayName} size="lg" status={m.status} />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[14px] font-semibold text-ink truncate">{m.displayName}</span>
-                    </div>
-                    <div className="text-[12px] text-ink-muted truncate">
-                      {m.username ? `@${m.username}` : 'Owner'}
-                    </div>
-                    <div className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-wider text-amber-200/90">
-                      <Crown className="h-3 w-3" /> {m.role}
-                    </div>
-                  </div>
-                  <ExternalLink className="h-3.5 w-3.5 text-ink-muted group-hover:text-amber-200 transition-colors shrink-0" />
-                </a>
+      {/* Owners — Professional Discord Profile Cards with Server Roles */}
+      <Reveal delay={110}>
+        <section className="space-y-4">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
+              <Crown className="h-4.5 w-4.5 text-ink-secondary" />
+              Owners
+            </h2>
+            <p className="text-[13px] text-ink-secondary">
+              The leadership team behind {shortName}, synced live with their Discord profiles and server roles.
+            </p>
+          </div>
+
+          {team.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="surface-panel h-72 animate-fade-in" />
               ))}
             </div>
-          </section>
-        </Reveal>
-      )}
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+              {team.map((m) => (
+                <div
+                  key={m.id}
+                  className="surface-panel overflow-hidden flex flex-col"
+                >
+                  {/* Banner */}
+                  <div className="relative h-28 w-full overflow-hidden shrink-0">
+                    <img
+                      src={m.bannerUrl || '/bg-winter.jpg'}
+                      alt=""
+                      className="h-full w-full object-cover object-center opacity-85"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0d111a] via-[#0d111a]/30 to-transparent" />
+                  </div>
+
+                  {/* Body */}
+                  <div className="px-4 pb-4 -mt-10 relative flex-1 flex flex-col gap-3.5">
+                    <div className="flex items-end justify-between gap-2">
+                      <Avatar
+                        src={m.avatarUrl}
+                        name={m.displayName}
+                        size="xl"
+                        status={m.status}
+                        className="ring-4 ring-[#0d111a] rounded-full"
+                      />
+                      <span className="mb-1 inline-flex items-center gap-1 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-0.5 text-[10.5px] font-medium uppercase tracking-wider text-ink-secondary">
+                        {m.role}
+                      </span>
+                    </div>
+
+                    <div className="min-w-0">
+                      <div className="text-[16px] font-semibold text-ink truncate leading-tight">
+                        {m.displayName}
+                      </div>
+                      <div className="text-[12.5px] text-ink-muted truncate mt-0.5">
+                        {m.username ? `@${m.username}` : 'Discord User'}
+                      </div>
+                    </div>
+
+                    {/* Roles Section */}
+                    <div className="pt-3 divider-t space-y-2 flex-1">
+                      <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted">
+                        <span>Roles</span>
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[10px] font-mono text-ink-secondary tabular-nums">
+                          {m.roles?.length || 0}
+                        </span>
+                      </div>
+
+                      {m.roles && m.roles.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">
+                          {m.roles.map((r) => (
+                            <span
+                              key={r.id}
+                              className="inline-flex items-center gap-1.5 rounded-[6px] border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] font-medium text-ink-secondary leading-none"
+                            >
+                              <span
+                                className="h-2 w-2 rounded-full shrink-0"
+                                style={{ backgroundColor: r.color || '#71717a' }}
+                              />
+                              <span className="truncate max-w-[165px]">{r.name}</span>
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-[12px] text-ink-muted">No server roles synced.</div>
+                      )}
+                    </div>
+
+                    {/* Discord Profile Button */}
+                    <a
+                      href={m.profileUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex items-center justify-center gap-2 rounded-lg border border-white/12 bg-white/[0.05] px-3.5 py-2 text-[12.5px] font-medium text-ink hover:bg-white/[0.1] transition-colors"
+                    >
+                      Discord Profile
+                      <ExternalLink className="h-3.5 w-3.5 text-ink-muted" />
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </Reveal>
 
       {/* Rules & Join Banner */}
       <Reveal delay={130}>

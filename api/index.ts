@@ -193,13 +193,47 @@ function mapChannels(raw: RawChannel[]) {
     .sort((a, b) => a.position - b.position);
 }
 
-async function getTeam(presences?: Map<string, UserStatus>) {
+async function getTeam(guildId: string, presences?: Map<string, UserStatus>) {
+  const rawRoles = guildId
+    ? await discordGet<{ id: string; name: string; color: number; position: number }[]>(
+        `/guilds/${guildId}/roles`,
+        300_000
+      )
+    : null;
+
+  const roleMap = new Map<string, { id: string; name: string; color: string | null; position: number }>();
+  for (const r of rawRoles || []) {
+    if (r.name === '@everyone') continue;
+    roleMap.set(r.id, {
+      id: r.id,
+      name: r.name,
+      color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : null,
+      position: r.position,
+    });
+  }
+
   return Promise.all(
     OWNERS.map(async (entry) => {
-      const user = await discordGet<RawUser>(`/users/${entry.id}`, 300_000);
+      const [user, member] = await Promise.all([
+        discordGet<RawUser>(`/users/${entry.id}`, 300_000),
+        guildId
+          ? discordGet<{ user?: RawUser; nick?: string | null; roles?: string[] }>(
+              `/guilds/${guildId}/members/${entry.id}`,
+              180_000
+            )
+          : Promise.resolve(null),
+      ]);
       const profileUrl = `https://discord.com/users/${entry.id}`;
       const status: UserStatus = presences?.get(entry.id) || 'offline';
-      if (!user) {
+      const resolvedUser = user || member?.user || null;
+
+      const roles = (member?.roles || [])
+        .map((id) => roleMap.get(id))
+        .filter((r): r is NonNullable<typeof r> => Boolean(r))
+        .sort((a, b) => b.position - a.position)
+        .map(({ id, name, color }) => ({ id, name, color }));
+
+      if (!resolvedUser) {
         return {
           ...entry,
           displayName: entry.fallbackName,
@@ -207,18 +241,20 @@ async function getTeam(presences?: Map<string, UserStatus>) {
           avatarUrl: null,
           bannerUrl: null,
           status,
+          roles,
           profileUrl,
         };
       }
       return {
         ...entry,
-        displayName: user.global_name || user.username || entry.fallbackName,
-        username: user.username,
-        avatarUrl: avatarUrl(user),
-        bannerUrl: user.banner
-          ? `https://cdn.discordapp.com/banners/${user.id}/${user.banner}.${user.banner.startsWith('a_') ? 'gif' : 'png'}?size=512`
+        displayName: member?.nick || resolvedUser.global_name || resolvedUser.username || entry.fallbackName,
+        username: resolvedUser.username,
+        avatarUrl: avatarUrl(resolvedUser),
+        bannerUrl: resolvedUser.banner
+          ? `https://cdn.discordapp.com/banners/${resolvedUser.id}/${resolvedUser.banner}.${resolvedUser.banner.startsWith('a_') ? 'gif' : 'png'}?size=512`
           : null,
         status,
+        roles,
         profileUrl,
       };
     })
@@ -626,9 +662,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       channels.find((c) => c.isPublicChat) ||
       null;
 
-    // Fetch everything in parallel in ONE round-trip instead of chaining serially
-    const [team, recent, agg, updates] = await Promise.all([
-      getTeam(gatewayCache?.presences),
+    // Fetch everything in parallel in ONE round-trip (team removed from home for speed)
+    const [recent, agg, updates] = await Promise.all([
       chatCh ? discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`, 15_000) : Promise.resolve(null),
       guild ? getAggregatedActivity(guild.id, channels) : Promise.resolve(null),
       guild ? getRealAnnouncements(channels) : Promise.resolve([]),
@@ -662,7 +697,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       leaderboardPreview: agg?.leaderboard.slice(0, 5) || [],
       updatesPreview: updates.slice(0, 3),
       voicePreview: [],
-      team,
+      team: [],
     }, 20);
     return;
   }
@@ -670,7 +705,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (pathname === '/api/team') {
     const { guild } = await resolveGuild();
     const presences = guild ? (await fetchLiveGatewaySnapshot(guild.id)).presences : undefined;
-    sendJson(res, 200, { team: await getTeam(presences) }, 20);
+    sendJson(res, 200, { team: await getTeam(guild?.id || '', presences) }, 20);
     return;
   }
 

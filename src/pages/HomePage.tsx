@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Check,
   Copy,
-  Crown,
   ExternalLink,
   Megaphone,
   MessageSquare,
@@ -18,7 +17,7 @@ import {
 import { api } from '@/lib/api';
 import { useLive } from '@/lib/socket';
 import { formatDuration, formatNumber, formatRelativeTime } from '@/lib/utils';
-import type { ActivityEvent, CommunityUpdate, LeaderboardEntry, SiteSettings, TeamMember, VoiceChannelState } from '@/types';
+import type { ActivityEvent, CommunityUpdate, LeaderboardEntry, SiteSettings, VoiceChannelState } from '@/types';
 import { Avatar, Badge, EmptyState, Skeleton } from '@/components/ui';
 import { Reveal } from '@/components/Reveal';
 
@@ -29,7 +28,6 @@ export function HomePage() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [updates, setUpdates] = useState<CommunityUpdate[]>([]);
   const [initialVoice, setInitialVoice] = useState<VoiceChannelState[]>([]);
-  const [team, setTeam] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -45,7 +43,6 @@ export function HomePage() {
         setLeaderboard(res.leaderboardPreview);
         setUpdates(res.updatesPreview);
         setInitialVoice(res.voicePreview);
-        setTeam((prev) => (prev.length > 0 ? prev : res.team || []));
         setError(null);
       })
       .catch((err) => {
@@ -56,23 +53,8 @@ export function HomePage() {
         if (active) setLoading(false);
       });
 
-    // Always load live Owner presence status from /api/team (works reliably on Vercel)
-    const loadTeam = () => {
-      api
-        .getTeam()
-        .then((res) => {
-          if (active && Array.isArray(res.team) && res.team.length > 0) {
-            setTeam(res.team);
-          }
-        })
-        .catch(() => {});
-    };
-    loadTeam();
-    const teamTimer = setInterval(loadTeam, 30_000);
-
     return () => {
       active = false;
-      clearInterval(teamTimer);
     };
   }, []);
 
@@ -301,12 +283,12 @@ export function HomePage() {
               <ArrowRight className="h-3.5 w-3.5 text-ink-muted" />
             </Link>
 
-            <a
-              href="#team"
+            <Link
+              to="/about"
               className="inline-flex items-center gap-2 rounded-lg border border-white/12 bg-white/[0.06] px-4 py-2.5 text-[13px] font-medium text-ink hover:bg-white/[0.11] transition-colors"
             >
-              Meet Owners
-            </a>
+              About
+            </Link>
 
             <button
               type="button"
@@ -344,106 +326,6 @@ export function HomePage() {
           {error}
         </div>
       )}
-
-      {/* Team / Owners Section */}
-      <Reveal delay={60}>
-        <section id="team" className="scroll-mt-24 space-y-4">
-          <div className="flex items-end justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold tracking-tight text-ink flex items-center gap-2">
-                <Crown className="h-4.5 w-4.5 text-amber-300" />
-                Meet the Owners
-              </h2>
-              <p className="text-[13px] text-ink-secondary">
-                The leadership team behind The NXT.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {(team.length > 0
-              ? team
-              : [
-                  {
-                    id: '378947220277297152',
-                    fallbackName: 'West',
-                    role: 'Owner',
-                    displayName: 'West',
-                    username: null,
-                    avatarUrl: null,
-                    bannerUrl: null,
-                    status: 'offline' as const,
-                    profileUrl: 'https://discord.com/users/378947220277297152',
-                  },
-                  {
-                    id: '1248080576229937294',
-                    fallbackName: 'Noah',
-                    role: 'Owner',
-                    displayName: 'Noah',
-                    username: null,
-                    avatarUrl: null,
-                    bannerUrl: null,
-                    status: 'offline' as const,
-                    profileUrl: 'https://discord.com/users/1248080576229937294',
-                  },
-                  {
-                    id: '1360228164311322764',
-                    fallbackName: 'Nishank',
-                    role: 'Owner',
-                    displayName: 'Nishank',
-                    username: null,
-                    avatarUrl: null,
-                    bannerUrl: null,
-                    status: 'offline' as const,
-                    profileUrl: 'https://discord.com/users/1360228164311322764',
-                  },
-                ]
-            ).map((member) => (
-              <a
-                key={member.id}
-                href={member.profileUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="surface-panel group overflow-hidden flex flex-col"
-              >
-                <div className="relative h-24 w-full overflow-hidden">
-                  <img
-                    src={member.bannerUrl || '/bg-winter.jpg'}
-                    alt=""
-                    className="h-full w-full object-cover object-center opacity-70 transition-transform duration-300 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#0d111a] via-[#0d111a]/45 to-transparent" />
-                  <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-black/50 backdrop-blur-sm px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-amber-200">
-                    <Crown className="h-3 w-3" />
-                    {member.role}
-                  </span>
-                </div>
-
-                <div className="px-4 pb-4 -mt-9 relative flex-1 flex flex-col justify-between gap-3">
-                  <div className="flex items-end gap-3">
-                    <Avatar
-                      src={member.avatarUrl}
-                      name={member.displayName}
-                      size="lg"
-                      status={member.status}
-                      className="ring-2 ring-[#0d111a]"
-                    />
-                  </div>
-                  <div className="flex items-end justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[15px] font-semibold text-ink truncate">{member.displayName}</div>
-                      <div className="text-[12px] text-ink-muted truncate">
-                        {member.username ? `@${member.username}` : 'View Discord Profile'}
-                      </div>
-                    </div>
-                    <ExternalLink className="h-3.5 w-3.5 text-ink-muted group-hover:text-amber-200 transition-colors shrink-0 mb-0.5" />
-                  </div>
-                </div>
-              </a>
-            ))}
-          </div>
-        </section>
-      </Reveal>
 
       {/* Active Voice Spotlight */}
       <Reveal delay={80}>

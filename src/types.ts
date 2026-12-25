@@ -196,6 +196,7 @@ export interface TeamMember {
   avatarUrl: string | null;
   bannerUrl: string | null;
   status: 'online' | 'idle' | 'dnd' | 'offline';
+  roles: { id: string; name: string; color: string | null }[];
   profileUrl: string;
 }
 

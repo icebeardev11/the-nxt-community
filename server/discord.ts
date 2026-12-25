@@ -857,6 +857,7 @@ export class DiscordBridge extends EventEmitter {
       avatarUrl: string | null;
       bannerUrl: string | null;
       status: 'online' | 'idle' | 'dnd' | 'offline';
+      roles: { id: string; name: string; color: string | null }[];
       profileUrl: string;
     }[]
   > {
@@ -888,6 +889,7 @@ export class DiscordBridge extends EventEmitter {
               avatarUrl: null,
               bannerUrl: null,
               status: 'offline' as const,
+              roles: [],
               profileUrl,
             };
           }
@@ -898,6 +900,17 @@ export class DiscordBridge extends EventEmitter {
             | 'idle'
             | 'dnd'
             | 'offline';
+
+          const roles = member
+            ? member.roles.cache
+                .filter((r) => r.id !== member.guild.id)
+                .sort((a, b) => b.position - a.position)
+                .map((r) => ({
+                  id: r.id,
+                  name: r.name,
+                  color: r.hexColor && r.hexColor !== '#000000' ? r.hexColor : null,
+                }))
+            : [];
 
           // Fetch user banner if not cached yet
           let bannerUrl: string | null = user.bannerURL({ size: 512 }) || null;
@@ -913,6 +926,7 @@ export class DiscordBridge extends EventEmitter {
             avatarUrl: member?.displayAvatarURL({ size: 256 }) || user.displayAvatarURL({ size: 256 }),
             bannerUrl,
             status,
+            roles,
             profileUrl,
           };
         } catch {
@@ -923,6 +937,7 @@ export class DiscordBridge extends EventEmitter {
             avatarUrl: null,
             bannerUrl: null,
             status: 'offline' as const,
+            roles: [],
             profileUrl,
           };
         }
