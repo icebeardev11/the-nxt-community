@@ -40,7 +40,15 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         .then((data) => {
           if (!data || wsConnected) return;
           if (data.overview) {
-            setOverview(data.overview);
+            setOverview((prev) => ({
+              ...data.overview,
+              counts: {
+                ...data.overview.counts,
+                activeVoiceChannels: prev?.counts?.activeVoiceChannels ?? data.overview.counts.activeVoiceChannels,
+                totalVoiceParticipants:
+                  prev?.counts?.totalVoiceParticipants ?? data.overview.counts.totalVoiceParticipants,
+              },
+            }));
             setBotHealth({
               status: data.overview.status,
               guildId: data.overview.guild?.id || null,
@@ -54,9 +62,32 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
             });
             setSocketConnected(data.overview.status === 'connected');
           }
-          if (Array.isArray(data.voicePreview) && data.voicePreview.length > 0) {
-            setVoiceChannels(data.voicePreview);
-          }
+        })
+        .catch(() => {});
+
+      // Fetch live voice separately so /api/overview stays instant
+      fetch(`${apiBase}/api/voice`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!data || wsConnected || !Array.isArray(data.channels)) return;
+          setVoiceChannels(data.channels);
+          const active = data.channels.filter((c: VoiceChannelState) => c.participants.length > 0);
+          const participants = active.reduce(
+            (acc: number, c: VoiceChannelState) => acc + c.participants.length,
+            0
+          );
+          setOverview((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  counts: {
+                    ...prev.counts,
+                    activeVoiceChannels: active.length,
+                    totalVoiceParticipants: participants,
+                  },
+                }
+              : prev
+          );
         })
         .catch(() => {});
     };

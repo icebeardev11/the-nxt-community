@@ -39,10 +39,10 @@ function token(): string {
   return (process.env.DISCORD_BOT_TOKEN || '').trim();
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown, cacheSec = 5) {
+function sendJson(res: ServerResponse, status: number, body: unknown, cacheSec = 10) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.setHeader('Cache-Control', `s-maxage=${cacheSec}, stale-while-revalidate=${cacheSec * 2}`);
+  res.setHeader('Cache-Control', `public, s-maxage=${cacheSec}, stale-while-revalidate=${Math.max(cacheSec * 3, 30)}`);
   res.end(JSON.stringify(body));
 }
 
@@ -472,17 +472,15 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }));
     }
 
-    const liveVoice = guild ? await buildLiveVoiceChannels(guild.id, channels) : [];
-
     sendJson(res, 200, {
-      overview: buildOverview(guild, channels, liveVoice),
+      overview: buildOverview(guild, channels),
       settings: SITE_SETTINGS,
       activity,
       leaderboardPreview: [],
       updatesPreview: [],
-      voicePreview: liveVoice.filter((v) => v.participants.length > 0).slice(0, 6),
+      voicePreview: [],
       team,
-    }, 8);
+    }, 20);
     return;
   }
 
@@ -573,6 +571,69 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   if (pathname === '/api/leaderboard') {
     sendJson(res, 200, { period: 'all', sort: 'combined', trackingStartedAt: new Date().toISOString(), entries: [] }, 15);
+    return;
+  }
+
+  const memberMatch = pathname.match(/^\/api\/members\/(\d+)$/);
+  if (memberMatch) {
+    const memberId = memberMatch[1];
+    const { guild } = await resolveGuild();
+    const [rawMember, rawUser, rawRoles] = await Promise.all([
+      guild
+        ? discordGet<{ user?: RawUser; nick?: string | null; joined_at?: string | null; roles?: string[] }>(
+            `/guilds/${guild.id}/members/${memberId}`,
+            120_000
+          )
+        : Promise.resolve(null),
+      discordGet<RawUser>(`/users/${memberId}`, 300_000),
+      guild
+        ? discordGet<{ id: string; name: string; color: number; position: number }[]>(
+            `/guilds/${guild.id}/roles`,
+            300_000
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const user = rawMember?.user || rawUser;
+    if (!user) {
+      sendJson(res, 404, { error: 'Member not found.' }, 10);
+      return;
+    }
+
+    const roleMap = new Map<string, { id: string; name: string; color: string | null; position: number }>();
+    for (const r of rawRoles || []) {
+      roleMap.set(r.id, {
+        id: r.id,
+        name: r.name,
+        color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : null,
+        position: r.position,
+      });
+    }
+
+    const roles = (rawMember?.roles || [])
+      .map((id) => roleMap.get(id))
+      .filter((r): r is NonNullable<typeof r> => Boolean(r))
+      .sort((a, b) => b.position - a.position)
+      .map(({ id, name, color }) => ({ id, name, color }));
+
+    sendJson(res, 200, {
+      member: {
+        id: user.id,
+        username: user.username,
+        displayName: rawMember?.nick || user.global_name || user.username,
+        avatarUrl: avatarUrl(user),
+        bot: Boolean(user.bot),
+        status: 'offline',
+        joinedAt: rawMember?.joined_at || null,
+        roles,
+        messageCount: 0,
+        voiceMinutes: 0,
+        lastSeenAt: null,
+        rank: null,
+        history: [],
+      },
+      trackingStartedAt: new Date().toISOString(),
+    }, 30);
     return;
   }
 
