@@ -152,6 +152,8 @@ app.get('/api/leaderboard', (req, res) => {
     sort,
     trackingStartedAt: checkDbHealth().trackingStartedAt,
     entries: getLeaderboard(period, sort, 100),
+    chatEntries: getLeaderboard(period, 'messages', 50).filter((e) => e.messageCount > 0),
+    voiceEntries: getLeaderboard(period, 'voice', 50).filter((e) => e.voiceMinutes > 0),
   });
 });
 

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { list, put } from '@vercel/blob';
 
 const DISCORD_API = 'https://discord.com/api/v10';
 const SENSITIVE_KEYWORDS = [
@@ -191,6 +192,167 @@ function mapChannels(raw: RawChannel[]) {
       };
     })
     .sort((a, b) => a.position - b.position);
+}
+
+interface PersistedVoiceUser {
+  userId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+  minutes: number;
+}
+
+interface PersistedVoiceState {
+  lastTickMs: number;
+  trackingStartedAt: string;
+  users: Record<string, PersistedVoiceUser>;
+}
+
+const VOICE_BLOB_PATH = 'nxt-voice-state.json';
+let persistedVoiceCache: { exp: number; data: PersistedVoiceState } | null = null;
+
+async function loadPersistedVoiceState(): Promise<PersistedVoiceState> {
+  const now = Date.now();
+  if (persistedVoiceCache && persistedVoiceCache.exp > now) return persistedVoiceCache.data;
+  const empty: PersistedVoiceState = {
+    lastTickMs: now,
+    trackingStartedAt: new Date(now).toISOString(),
+    users: {},
+  };
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return empty;
+  try {
+    const res = await list({ prefix: VOICE_BLOB_PATH, limit: 1 });
+    const blob = res.blobs.find((b) => b.pathname === VOICE_BLOB_PATH) || res.blobs[0];
+    if (!blob) return empty;
+    const r = await fetch(`${blob.url}?t=${now}`, { cache: 'no-store' });
+    if (!r.ok) return empty;
+    const parsed = (await r.json()) as PersistedVoiceState;
+    persistedVoiceCache = { exp: now + 15_000, data: parsed };
+    return parsed;
+  } catch {
+    return empty;
+  }
+}
+
+async function recordVoiceTick(
+  channels: { participants: { userId: string; username: string; displayName: string; avatarUrl: string }[] }[]
+): Promise<PersistedVoiceState> {
+  const state = await loadPersistedVoiceState();
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return state;
+
+  const now = Date.now();
+  const elapsedMs = now - (state.lastTickMs || now);
+  // Only persist at most once every 25 seconds to keep writes efficient
+  if (elapsedMs < 25_000) return state;
+
+  // Cap single gap at 15 minutes to avoid inflating times after quiet periods
+  const deltaMinutes = Math.min(elapsedMs / 60_000, 15);
+  const nextUsers: Record<string, PersistedVoiceUser> = { ...state.users };
+  const activeSeen = new Set<string>();
+
+  for (const ch of channels) {
+    for (const p of ch.participants) {
+      if (activeSeen.has(p.userId)) continue;
+      activeSeen.add(p.userId);
+      const prev = nextUsers[p.userId];
+      nextUsers[p.userId] = {
+        userId: p.userId,
+        username: p.username,
+        displayName: p.displayName,
+        avatarUrl: p.avatarUrl,
+        minutes: Math.round(((prev?.minutes || 0) + deltaMinutes) * 100) / 100,
+      };
+    }
+  }
+
+  const nextState: PersistedVoiceState = {
+    lastTickMs: now,
+    trackingStartedAt: state.trackingStartedAt || new Date(now).toISOString(),
+    users: nextUsers,
+  };
+
+  try {
+    await put(VOICE_BLOB_PATH, JSON.stringify(nextState), {
+      access: 'public',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+    });
+    persistedVoiceCache = { exp: now + 15_000, data: nextState };
+  } catch {
+    // non-fatal
+  }
+  return nextState;
+}
+
+function mergeCombinedLeaderboards(
+  chatList: AggregatedStats['leaderboard'],
+  voiceState: PersistedVoiceState
+) {
+  const merged = new Map<
+    string,
+    {
+      userId: string;
+      username: string;
+      displayName: string;
+      avatarUrl: string;
+      messageCount: number;
+      voiceMinutes: number;
+    }
+  >();
+
+  for (const c of chatList) {
+    merged.set(c.userId, {
+      userId: c.userId,
+      username: c.username,
+      displayName: c.displayName,
+      avatarUrl: c.avatarUrl,
+      messageCount: c.messageCount,
+      voiceMinutes: 0,
+    });
+  }
+
+  for (const v of Object.values(voiceState.users || {})) {
+    const existing = merged.get(v.userId);
+    if (existing) {
+      existing.voiceMinutes = Math.round(v.minutes * 10) / 10;
+    } else {
+      merged.set(v.userId, {
+        userId: v.userId,
+        username: v.username,
+        displayName: v.displayName,
+        avatarUrl: v.avatarUrl,
+        messageCount: 0,
+        voiceMinutes: Math.round(v.minutes * 10) / 10,
+      });
+    }
+  }
+
+  const all = Array.from(merged.values()).map((u) => ({
+    ...u,
+    rank: 0,
+    score: Math.round(u.messageCount + u.voiceMinutes * 2),
+    joinedAt: null,
+  }));
+
+  const entries = [...all]
+    .sort((a, b) => b.score - a.score || b.messageCount - a.messageCount)
+    .slice(0, 50)
+    .map((e, i) => ({ ...e, rank: i + 1 }));
+
+  const chatEntries = [...all]
+    .filter((u) => u.messageCount > 0)
+    .sort((a, b) => b.messageCount - a.messageCount)
+    .slice(0, 50)
+    .map((e, i) => ({ ...e, rank: i + 1 }));
+
+  const voiceEntries = [...all]
+    .filter((u) => u.voiceMinutes > 0)
+    .sort((a, b) => b.voiceMinutes - a.voiceMinutes)
+    .slice(0, 50)
+    .map((e, i) => ({ ...e, rank: i + 1 }));
+
+  return { entries, chatEntries, voiceEntries };
 }
 
 async function getTeam(guildId: string, presences?: Map<string, UserStatus>) {
@@ -663,11 +825,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       null;
 
     // Fetch everything in parallel in ONE round-trip (team removed from home for speed)
-    const [recent, agg, updates] = await Promise.all([
+    const [recent, agg, updates, voiceState] = await Promise.all([
       chatCh ? discordGet<RawMessage[]>(`/channels/${chatCh.id}/messages?limit=10`, 15_000) : Promise.resolve(null),
       guild ? getAggregatedActivity(guild.id, channels) : Promise.resolve(null),
       guild ? getRealAnnouncements(channels) : Promise.resolve([]),
+      loadPersistedVoiceState(),
     ]);
+
+    const mergedBoards = mergeCombinedLeaderboards(agg?.leaderboard || [], voiceState);
 
     const activity = (recent || [])
       .filter((m) => !m.author.bot)
@@ -707,7 +872,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       overview: overviewObj,
       settings: SITE_SETTINGS,
       activity,
-      leaderboardPreview: agg?.leaderboard.slice(0, 5) || [],
+      leaderboardPreview: mergedBoards.entries.slice(0, 5),
       updatesPreview: updates.slice(0, 3),
       voicePreview: [],
       team: [],
@@ -792,6 +957,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const { guild, channels: rawChannels } = await resolveGuild();
     const mapped = mapChannels(rawChannels);
     const channels = guild ? await buildLiveVoiceChannels(guild.id, mapped) : [];
+    // Persist real elapsed voice minutes into Vercel Blob for the Voice Leaderboard
+    if (guild) {
+      await recordVoiceTick(channels);
+    }
     sendJson(res, 200, { channels, status: guild ? 'connected' : 'unconfigured' }, 15);
     return;
   }
@@ -807,13 +976,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const periodRaw = url.searchParams.get('period') || 'all';
     const { guild, channels: rawChannels } = await resolveGuild();
     const channels = mapChannels(rawChannels);
-    const agg = guild ? await getAggregatedActivity(guild.id, channels) : null;
+    const [agg, voiceState] = await Promise.all([
+      guild ? getAggregatedActivity(guild.id, channels) : Promise.resolve(null),
+      loadPersistedVoiceState(),
+    ]);
+    const mergedBoards = mergeCombinedLeaderboards(agg?.leaderboard || [], voiceState);
     sendJson(res, 200, {
       period: periodRaw,
       sort: sortRaw,
-      trackingStartedAt: agg?.trackingStartedAt || new Date().toISOString(),
-      entries: agg?.leaderboard || [],
-    }, 30);
+      trackingStartedAt: agg?.trackingStartedAt || voiceState.trackingStartedAt,
+      entries: mergedBoards.entries,
+      chatEntries: mergedBoards.chatEntries,
+      voiceEntries: mergedBoards.voiceEntries,
+    }, 20);
     return;
   }
 
