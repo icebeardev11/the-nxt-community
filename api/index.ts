@@ -238,7 +238,7 @@ async function loadPersistedVoiceState(): Promise<PersistedVoiceState> {
 }
 
 async function recordVoiceTick(
-  channels: { participants: { userId: string; username: string; displayName: string; avatarUrl: string }[] }[]
+  channels: { participants: { userId: string; username: string; displayName: string; avatarUrl: string; bot?: boolean }[] }[]
 ): Promise<PersistedVoiceState> {
   const state = await loadPersistedVoiceState();
   if (!process.env.BLOB_READ_WRITE_TOKEN) return state;
@@ -257,7 +257,9 @@ async function recordVoiceTick(
 
   for (const ch of channels) {
     for (const p of ch.participants) {
-      if (activeSeen.has(p.userId)) continue;
+      if (p.bot || activeSeen.has(p.userId)) continue;
+      // Also ignore common music/system bot entries by username
+      if (/^lyvo$/i.test(p.username)) continue;
       activeSeen.add(p.userId);
       const prev = nextUsers[p.userId];
       nextUsers[p.userId] = {
@@ -323,6 +325,7 @@ function mergeCombinedLeaderboards(
   }
 
   for (const v of Object.values(voiceState.users || {})) {
+    if (/^lyvo$/i.test(v.username)) continue;
     const existing = merged.get(v.userId);
     if (existing) {
       existing.voiceMinutes = Math.round(v.minutes * 10) / 10;
@@ -587,6 +590,7 @@ async function buildLiveVoiceChannels(guildId: string, channels: ReturnType<type
           username: u?.username || 'member',
           displayName: m?.nick || u?.global_name || u?.username || 'Discord Member',
           avatarUrl: u ? avatarUrl(u) : `https://cdn.discordapp.com/embed/avatars/0.png`,
+          bot: Boolean(u?.bot),
           status: presences.get(vs.user_id) || ('online' as const),
           selfMute: Boolean(vs.self_mute),
           selfDeaf: Boolean(vs.self_deaf),
