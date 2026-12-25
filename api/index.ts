@@ -193,11 +193,12 @@ function mapChannels(raw: RawChannel[]) {
     .sort((a, b) => a.position - b.position);
 }
 
-async function getTeam() {
+async function getTeam(presences?: Map<string, UserStatus>) {
   return Promise.all(
     OWNERS.map(async (entry) => {
       const user = await discordGet<RawUser>(`/users/${entry.id}`, 300_000);
       const profileUrl = `https://discord.com/users/${entry.id}`;
+      const status: UserStatus = presences?.get(entry.id) || 'offline';
       if (!user) {
         return {
           ...entry,
@@ -205,7 +206,7 @@ async function getTeam() {
           username: null,
           avatarUrl: null,
           bannerUrl: null,
-          status: 'offline' as const,
+          status,
           profileUrl,
         };
       }
@@ -217,7 +218,7 @@ async function getTeam() {
         bannerUrl: user.banner
           ? `https://cdn.discordapp.com/banners/${user.id}/${user.banner}.${user.banner.startsWith('a_') ? 'gif' : 'png'}?size=512`
           : null,
-        status: 'offline' as const,
+        status,
         profileUrl,
       };
     })
@@ -240,19 +241,40 @@ interface RawVoiceState {
   };
 }
 
-let voiceCache: { exp: number; states: RawVoiceState[] } | null = null;
+type UserStatus = 'online' | 'idle' | 'dnd' | 'offline';
 
-async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
+interface RawPresence {
+  user?: { id?: string };
+  status?: string;
+}
+
+let gatewayCache: {
+  exp: number;
+  states: RawVoiceState[];
+  presences: Map<string, UserStatus>;
+} | null = null;
+
+function mapPresenceStatus(raw?: string): UserStatus {
+  if (raw === 'online' || raw === 'idle' || raw === 'dnd') return raw;
+  return 'offline';
+}
+
+async function fetchLiveGatewaySnapshot(guildId: string): Promise<{
+  states: RawVoiceState[];
+  presences: Map<string, UserStatus>;
+}> {
   const t = token();
-  if (!t || !guildId) return [];
+  if (!t || !guildId) return { states: [], presences: new Map() };
   const now = Date.now();
-  if (voiceCache && voiceCache.exp > now) return voiceCache.states;
+  if (gatewayCache && gatewayCache.exp > now) {
+    return { states: gatewayCache.states, presences: gatewayCache.presences };
+  }
 
-  const states = await new Promise<RawVoiceState[]>((resolve) => {
+  const snapshot = await new Promise<{ states: RawVoiceState[]; presences: Map<string, UserStatus> }>((resolve) => {
     let settled = false;
     let ws: WebSocket | null = null;
 
-    const finish = (result: RawVoiceState[]) => {
+    const finish = (result: { states: RawVoiceState[]; presences: Map<string, UserStatus> }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -264,7 +286,10 @@ async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
       resolve(result);
     };
 
-    const timer = setTimeout(() => finish(voiceCache?.states || []), 9500);
+    const timer = setTimeout(
+      () => finish({ states: gatewayCache?.states || [], presences: gatewayCache?.presences || new Map() }),
+      9500
+    );
 
     try {
       ws = new WebSocket('wss://gateway.discord.gg/?v=10&encoding=json');
@@ -273,7 +298,7 @@ async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
           const payload = JSON.parse(String(ev.data)) as {
             op: number;
             t?: string;
-            d?: { id?: string; voice_states?: RawVoiceState[] };
+            d?: { id?: string; voice_states?: RawVoiceState[]; presences?: RawPresence[] };
           };
           if (payload.op === 10) {
             ws?.send(
@@ -281,32 +306,46 @@ async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
                 op: 2,
                 d: {
                   token: t,
-                  intents: (1 << 0) | (1 << 7), // GUILDS | GUILD_VOICE_STATES
+                  intents: (1 << 0) | (1 << 7) | (1 << 8), // GUILDS | GUILD_VOICE_STATES | GUILD_PRESENCES
                   properties: { os: 'linux', browser: 'the-nxt-web', device: 'the-nxt-web' },
                 },
               })
             );
           } else if (payload.op === 0 && payload.t === 'GUILD_CREATE' && payload.d?.id === guildId) {
-            finish((payload.d.voice_states || []).filter((vs) => Boolean(vs.channel_id)));
+            const pMap = new Map<string, UserStatus>();
+            for (const p of payload.d.presences || []) {
+              const uid = p.user?.id;
+              if (uid) pMap.set(uid, mapPresenceStatus(p.status));
+            }
+            finish({
+              states: (payload.d.voice_states || []).filter((vs) => Boolean(vs.channel_id)),
+              presences: pMap,
+            });
           }
         } catch {
           // ignore malformed frames
         }
       };
-      ws.onerror = () => finish(voiceCache?.states || []);
-      ws.onclose = () => finish(voiceCache?.states || []);
+      ws.onerror = () =>
+        finish({ states: gatewayCache?.states || [], presences: gatewayCache?.presences || new Map() });
+      ws.onclose = () =>
+        finish({ states: gatewayCache?.states || [], presences: gatewayCache?.presences || new Map() });
     } catch {
-      finish(voiceCache?.states || []);
+      finish({ states: gatewayCache?.states || [], presences: gatewayCache?.presences || new Map() });
     }
   });
 
-  voiceCache = { exp: Date.now() + 20_000, states };
-  return states;
+  gatewayCache = { exp: Date.now() + 25_000, ...snapshot };
+  return snapshot;
+}
+
+async function fetchLiveVoiceStates(guildId: string): Promise<RawVoiceState[]> {
+  return (await fetchLiveGatewaySnapshot(guildId)).states;
 }
 
 async function buildLiveVoiceChannels(guildId: string, channels: ReturnType<typeof mapChannels>) {
   const voiceChannels = channels.filter((c) => (c.type === 'voice' || c.type === 'stage') && c.isPublicVoice);
-  const rawStates = await fetchLiveVoiceStates(guildId);
+  const { states: rawStates, presences } = await fetchLiveGatewaySnapshot(guildId);
 
   const byChannel = new Map<string, RawVoiceState[]>();
   for (const vs of rawStates) {
@@ -340,7 +379,7 @@ async function buildLiveVoiceChannels(guildId: string, channels: ReturnType<type
           username: u?.username || 'member',
           displayName: m?.nick || u?.global_name || u?.username || 'Discord Member',
           avatarUrl: u ? avatarUrl(u) : `https://cdn.discordapp.com/embed/avatars/0.png`,
-          status: 'online' as const,
+          status: presences.get(vs.user_id) || ('online' as const),
           selfMute: Boolean(vs.self_mute),
           selfDeaf: Boolean(vs.self_deaf),
           serverMute: Boolean(vs.mute),
@@ -579,7 +618,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (pathname === '/api/overview') {
-    const [{ guild, channels: rawChannels }, team] = await Promise.all([resolveGuild(), getTeam()]);
+    const [{ guild, channels: rawChannels }] = await Promise.all([resolveGuild()]);
+    const team = await getTeam(gatewayCache?.presences);
     const channels = mapChannels(rawChannels);
     const chatCh =
       channels.find((c) => c.isPublicChat && c.name.toLowerCase() === 'chat') ||
@@ -643,7 +683,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (pathname === '/api/team') {
-    sendJson(res, 200, { team: await getTeam() }, 30);
+    const { guild } = await resolveGuild();
+    const presences = guild ? (await fetchLiveGatewaySnapshot(guild.id)).presences : undefined;
+    sendJson(res, 200, { team: await getTeam(presences) }, 20);
     return;
   }
 
@@ -746,7 +788,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (memberMatch) {
     const memberId = memberMatch[1];
     const { guild } = await resolveGuild();
-    const [rawMember, rawUser, rawRoles] = await Promise.all([
+    const [rawMember, rawUser, rawRoles, snap] = await Promise.all([
       guild
         ? discordGet<{ user?: RawUser; nick?: string | null; joined_at?: string | null; roles?: string[] }>(
             `/guilds/${guild.id}/members/${memberId}`,
@@ -760,6 +802,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             300_000
           )
         : Promise.resolve(null),
+      guild ? fetchLiveGatewaySnapshot(guild.id) : Promise.resolve(null),
     ]);
 
     const user = rawMember?.user || rawUser;
@@ -791,7 +834,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         displayName: rawMember?.nick || user.global_name || user.username,
         avatarUrl: avatarUrl(user),
         bot: Boolean(user.bot),
-        status: 'offline',
+        status: snap?.presences.get(user.id) || 'offline',
         joinedAt: rawMember?.joined_at || null,
         roles,
         messageCount: 0,
@@ -819,6 +862,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         >(`/guilds/${guild.id}/members?limit=200`)) || []
       : [];
 
+    const snap = guild ? await fetchLiveGatewaySnapshot(guild.id) : null;
+    const statusOrder: Record<UserStatus, number> = { online: 0, idle: 1, dnd: 2, offline: 3 };
+
     const members = rawMembers
       .filter((m) => m.user)
       .map((m) => {
@@ -829,7 +875,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           displayName: m.nick || u.global_name || u.username,
           avatarUrl: avatarUrl(u),
           bot: Boolean(u.bot),
-          status: 'offline' as const,
+          status: snap?.presences.get(u.id) || ('offline' as const),
           joinedAt: m.joined_at || null,
           roles: [],
           messageCount: 0,
@@ -842,13 +888,14 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           !search ||
           m.username.toLowerCase().includes(search) ||
           m.displayName.toLowerCase().includes(search)
-      );
+      )
+      .sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || a.displayName.localeCompare(b.displayName));
 
     sendJson(res, 200, {
       members,
       totalCount: guild?.approximate_member_count || members.length,
-      intents: { guildMembers: members.length > 0, guildPresences: false, messageContent: true },
-    }, 30);
+      intents: { guildMembers: members.length > 0, guildPresences: Boolean(snap?.presences.size), messageContent: true },
+    }, 20);
     return;
   }
 
