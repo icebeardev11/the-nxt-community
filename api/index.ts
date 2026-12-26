@@ -1072,20 +1072,30 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   if (pathname === '/api/members') {
     const { guild } = await resolveGuild();
-    const search = (url.searchParams.get('search') || '').trim().toLowerCase();
+    const search = (url.searchParams.get('search') || '').trim();
     const rawMembers = guild
-      ? (await discordGet<
-          {
-            user?: RawUser;
-            nick?: string | null;
-            joined_at?: string | null;
-            roles?: string[];
-          }[]
-        >(`/guilds/${guild.id}/members?limit=200`)) || []
+      ? search.length >= 1
+        ? (await discordGet<
+            {
+              user?: RawUser;
+              nick?: string | null;
+              joined_at?: string | null;
+              roles?: string[];
+            }[]
+          >(`/guilds/${guild.id}/members/search?query=${encodeURIComponent(search)}&limit=50`, 20_000)) || []
+        : (await discordGet<
+            {
+              user?: RawUser;
+              nick?: string | null;
+              joined_at?: string | null;
+              roles?: string[];
+            }[]
+          >(`/guilds/${guild.id}/members?limit=200`, 60_000)) || []
       : [];
 
     const snap = guild ? await fetchLiveGatewaySnapshot(guild.id) : null;
     const statusOrder: Record<UserStatus, number> = { online: 0, idle: 1, dnd: 2, offline: 3 };
+    const q = search.toLowerCase();
 
     const members = rawMembers
       .filter((m) => m.user)
@@ -1107,16 +1117,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       })
       .filter(
         (m) =>
-          !search ||
-          m.username.toLowerCase().includes(search) ||
-          m.displayName.toLowerCase().includes(search)
+          !q ||
+          m.username.toLowerCase().includes(q) ||
+          m.displayName.toLowerCase().includes(q)
       )
       .sort((a, b) => statusOrder[a.status] - statusOrder[b.status] || a.displayName.localeCompare(b.displayName));
 
     sendJson(res, 200, {
       members,
       totalCount: guild?.approximate_member_count || members.length,
-      intents: { guildMembers: members.length > 0, guildPresences: Boolean(snap?.presences.size), messageContent: true },
+      intents: { guildMembers: true, guildPresences: Boolean(snap?.presences.size), messageContent: true },
     }, 20);
     return;
   }

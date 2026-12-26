@@ -3,13 +3,12 @@ import { Link } from 'react-router-dom';
 import { Search, Users } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDuration, formatNumber } from '@/lib/utils';
-import type { BotHealth, MemberSummary } from '@/types';
+import type { MemberSummary } from '@/types';
 import { Avatar, Badge, EmptyState, PageHeader } from '@/components/ui';
 
 export function MembersPage() {
   const [members, setMembers] = useState<MemberSummary[]>([]);
   const [totalCount, setTotalCount] = useState(0);
-  const [intents, setIntents] = useState<BotHealth['intents'] | null>(null);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('status');
   const [loading, setLoading] = useState(true);
@@ -22,7 +21,6 @@ export function MembersPage() {
         .then((res) => {
           setMembers(res.members);
           setTotalCount(res.totalCount);
-          setIntents(res.intents);
         })
         .catch(() => {})
         .finally(() => setLoading(false));
@@ -36,12 +34,6 @@ export function MembersPage() {
         title="Members"
         description={`Browse and search members of The NXT (${formatNumber(totalCount)} total on Discord, ${formatNumber(members.length)} shown).`}
       />
-
-      {intents && !intents.guildMembers && (
-        <div className="rounded-[10px] border border-amber-500/20 bg-amber-500/[0.05] px-4 py-3 text-[12.5px] text-amber-200">
-          Server Members Intent is currently disabled in the Discord Developer Portal. Enable it to sync the complete member directory and presence status.
-        </div>
-      )}
 
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
